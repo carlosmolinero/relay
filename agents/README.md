@@ -1,0 +1,88 @@
+# Configuring Relay agents
+
+Relay reads one JSON file per agent when the server starts. The filename without `.json` is the permanent node ID in a workflow. Use lowercase letters, digits, hyphens and underscores, starting with a letter. Keep IDs stable when sharing graphs.
+
+## Set up this computer
+
+1. Create an `agents/local` folder next to this guide. A file there with the same name as a bundled file overrides its top-level fields. Arrays and nested objects are replaced as a whole. Set `RELAY_LOCAL_AGENTS_DIR` to use another directory for overrides.
+2. For example, put the following in `agents/local/codex.json` to point to a particular Codex executable. Replace the path with your installation, or use just `codex` to search PATH.
+
+   ```json
+   {
+     "command": "~/.local/bin/codex",
+     "model": ""
+   }
+   ```
+
+3. Use `{"enabled": false}` in a local override to hide an unused agent. Existing nodes remain editable and cannot launch the disabled tool.
+4. Run `npm run agents` from the Relay root. This checks configuration, executable paths and declared files. It does not start programs, verify logins, inspect GPU support or download models. Restart `npm start` and refresh the browser after changes. Select a node marked **Needs setup** to see the missing path.
+
+## Add a model
+
+Copy [examples/ollama.json](examples/ollama.json) or [examples/local-image.json](examples/local-image.json) to `agents/local/`. Set the model or checkpoint to one already installed. Use a new filename to create another library node. Put portable definitions in `agents/` when distributing the source. Share the corresponding definition alongside any graph that uses a custom ID.
+
+For a language server you can supply `name`, `engine` and `model` instead of a driver. See the [engine and migration guide](../README.md#node-manager-and-moving-a-workflow). The manager also accepts complete JSON for any driver below.
+
+Every driver-based definition needs a `name` and `driver`. Use `"category": "3D models"` to create or join a node library section. Leave it empty to use the driver default. Optional fields include `description`, `help`, `enabled` and `timeoutSeconds` (0–86400). Each driver supplies its ports and settings.
+
+| Driver | How it runs |
+| --- | --- |
+| `codex` | Uses the executable in `command` with `codex exec` semantics. A node's explicit model overrides the JSON `model`. Write folder and sandbox settings stay under Relay's control. |
+| `strata` | Selects a local model from `launchers`. Set `launcher` for the default key and `mode` to `direct` or `pi`. |
+| `text-cli` | Runs `command` with `args`. Reads the prompt from stdin and returns stdout. Use `{model}` in an argument for the selected model. A Context folder sets the working directory. |
+| `audio-cli` | Transcription. Supply `command` and `args` using `{audio}`, `{model}`, `{language}`, `{task}`, `{format}` and named `files`. Return the transcript on stdout. See [Whisper](whisper.json). |
+| `tts-cli` | Speech. Read text from stdin, write WAV to `{output}`. Set `voices` to an ID-to-label map and `model` to one ID. With `voiceFormat: "name"`, `{model}` is the voice ID, otherwise it resolves to `<directory>/<id>.onnx`. See [Phonon](phonon.json) and [Piper](piper.json). |
+| `image-cli` | Runs `command` with `args`. Write a PNG at `{output}` at the requested size. Use `{width}`, `{height}`, `{seed}`, `{model}` and `{prompt}`. When the prompt token is absent, Relay passes the prompt on stdin. |
+| `moss` | Connects to the local MOSS jobs API at `url` with a `preset`. Use a foreground command such as `moss-image serve` to start it if offline. Set `command` to null for an already managed service. |
+
+Image defaults are `width` and `height` in pixels. Choose multiples of 16 between 256 and 1536 with at most 1,048,576 total pixels. Optional `detail` is the short caption beside the dimensions.
+
+For text, image, audio and speech CLI drivers, `files` maps placeholder names to required local files. For example, `"files": {"checkpoint": "{dir}/image.gguf"}` makes `{checkpoint}` available in `args`. Set `directory` for `{dir}` and relative file paths. Bare command names use PATH. Paths can be absolute or start with `~/`. On Windows use forward slashes in JSON and native executables. Unix-only launchers and screen sessions need their own compatible environment.
+
+Enter one argument per array element. Relay launches executables directly and passes input as data. Treat executable definitions as trusted code. Keep credentials in each tool's own local configuration and review definitions before installing them. A new protocol beyond these drivers needs a compatible wrapper or adapter.
+
+## Local model servers
+
+See [strata.json](strata.json) for the two bundled profiles. Each launcher specifies a label, loopback HTTP base URL, Pi provider, model ID and foreground command with arguments. Relay checks `/health` and sends direct requests to `/v1/chat/completions`. Pi mode uses the local Pi provider settings, which should point to the same URL. Server executables are only needed when the endpoint is offline and are checked at launch. Older detached launcher definitions must be updated before use.
+
+The optional `screen` field runs the foreground command in a private GNU Screen on Linux. Omit it for a regular child process. Do not daemonize or reuse another session inside a start command. Set `command` to null to require an external server. Pi's `piServices` and MOSS's `services` list helper names from [services](services/). They share the encoder on port 8081. Use empty arrays for installations without those dependencies. A local `agents/local/services/<name>.json` replaces the corresponding helper definition, including for bundled agents. Public helper profiles use `llama-server` on PATH. The optional legacy Strata launcher expects a server already running unless a local command is configured. Only run trusted workflows in Pi mode, as its tools can read and modify local files.
+
+## Timeouts
+
+The Inspector lets you set **Execution timeout** for each agent and **Server startup timeout** for Strata and MOSS. Default follows the installed JSON. The keys are `timeoutSeconds` (600 if omitted) and `startupTimeoutSeconds` (180 if omitted, per service). Use 0 for no deadline, or 1–86400 whole seconds. A project override is stored as a decimal string in the node's config. Selecting Default removes the override on save. Changes apply to the next run. For example, to disable the default time limit for Strata on this computer, put `{"timeoutSeconds": 0}` in `agents/local/strata.json` and restart Relay.
+
+**Stop run** cancels the current run. No timeout removes Relay's selected deadline. External tool limits and individual health and MOSS status request timeouts still apply.
+
+## Vision inputs
+
+Set `"vision": true` only for launchers that have an image encoder. The bundled Strata 4 profile expects a local Qwen4-35B-A3B launcher configured with a matching projector, for example [Unsloth's F16 projector](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/main) loaded with `--mmproj /path/to/mmproj-F16.gguf --no-mmproj-offload`. For Pi, the corresponding model entry in `~/.pi/agent/models.json` needs `"input": ["text", "image"]`. Model weights, launchers and personal Pi settings are external to this repository.
+
+Connect image File nodes to Context or through text nodes to Prompt. Relay attaches up to 20 MB total of PNG, JPEG, GIF or WebP images. Pi receives each file as a separate `@path` argument. Direct mode uses inline image data. If a custom launcher lacks vision, remove the vision flag to make image requests fail clearly.
+
+The audio-cli driver takes a local file via Audio. See whisper.json for the script and command configuration. The command receives the placeholders `{audio}`, `{model}`, `{language}`, `{task}` and `{format}` and should print only the transcript to stdout. See the project README for the offline Whisper setup.
+
+### Codex MCP trust on this computer
+
+Use **Manage nodes → MCP trust → Review → Trust and remember**. To undo, select **Revoke**. See [the trust guide](../README.md#remembering-mcp-trust). No source edits or restart are needed with the manager.
+
+For manual setup, Relay reads `trustedMcpServers` only from the local Codex override in
+`agents/local/codex.json`. To add a bridge, inspect its launch settings with
+`codex mcp get NAME --json`, review the executable and arguments, then merge
+an entry like this into your existing local file and restart Relay.
+
+```json
+{
+  "trustedMcpServers": {
+    "my_bridge": { "command": "/absolute/path/to/bridge", "args": ["mcp"] }
+  }
+}
+```
+
+All Relay Codex tasks and chats on this machine can use every tool on a listed
+bridge without prompting. Review workflows before running them. Blender Python
+can modify files with Blender's permissions. Only stdio bridges with matching
+executable paths and arguments and no custom working directory qualify.
+The only permitted environment override is XDG_RUNTIME_DIR, which must match
+the optional absolute `runtimeDirectory` in the local trust entry. Changes or missing entries can block Codex startup. Remove the entry
+and restart Relay to revoke the exception. Recheck software updates yourself
+because matching paths do not verify executable contents.

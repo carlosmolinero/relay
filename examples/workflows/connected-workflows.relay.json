@@ -1,0 +1,98 @@
+{
+  "name": "Connected workflows",
+  "description": "Change YES to NO to skip the second box.",
+  "nodes": [
+    {
+      "id": "decision",
+      "type": "text",
+      "name": "Continue?",
+      "isInput": true,
+      "x": 0,
+      "y": 0,
+      "config": {
+        "text": "YES",
+        "values": {}
+      }
+    },
+    {
+      "id": "branch",
+      "type": "branch",
+      "name": "",
+      "isInput": false,
+      "x": 300,
+      "y": 0,
+      "config": {
+        "responses": [
+          "YES",
+          "NO"
+        ]
+      }
+    },
+    {
+      "id": "message",
+      "type": "text",
+      "name": "Second step",
+      "isInput": true,
+      "x": 740,
+      "y": 0,
+      "config": {
+        "text": "This step uses its own text.",
+        "values": {}
+      }
+    },
+    {
+      "id": "output",
+      "type": "preview",
+      "name": "Result",
+      "isInput": false,
+      "x": 1040,
+      "y": 0,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "wire0",
+      "source": "decision",
+      "target": "branch",
+      "input": "value"
+    },
+    {
+      "id": "wire1",
+      "source": "message",
+      "target": "output",
+      "input": "value"
+    },
+    {
+      "id": "wire2",
+      "source": "one",
+      "target": "two",
+      "input": "start"
+    },
+    {
+      "id": "wire3",
+      "source": "branch",
+      "target": "two",
+      "input": "condition",
+      "output": 0
+    }
+  ],
+  "groups": [
+    {
+      "id": "one",
+      "name": "1 · Check",
+      "nodeIds": [
+        "decision",
+        "branch"
+      ]
+    },
+    {
+      "id": "two",
+      "name": "2 · Continue",
+      "nodeIds": [
+        "message",
+        "output"
+      ]
+    }
+  ]
+}

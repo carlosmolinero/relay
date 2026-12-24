@@ -1,0 +1,7 @@
+{
+  "name": "Strata",
+  "driver": "openai-compatible",
+  "command": "strata4",
+  "args": ["--serve"],
+  "port": 8090
+}

@@ -1,0 +1,20 @@
+{
+  "name": "relay-workflow-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "agents": "node agents.mjs",
+    "test": "node --test",
+    "examples": "node scripts/examples.mjs"
+  },
+  "license": "AGPL-3.0-only",
+  "description": "Local visual workflow editor for AI agents, files, tools and chat",
+  "engines": {
+    "node": ">=22"
+  },
+  "author": {
+    "name": "Carlos Molinero",
+    "url": "https://github.com/carlosmolinero"
+  }
+}

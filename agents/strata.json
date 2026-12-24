@@ -1,0 +1,35 @@
+{
+  "name": "Strata",
+  "driver": "strata",
+  "description": "Run a local language model.",
+  "help": "Connected image files are attached automatically, including through Join text and Combine text. Pi agent can use tools and skills in the context folder. Relay releases its servers after their last use.",
+  "launcher": "strata4-local",
+  "mode": "direct",
+  "timeoutSeconds": 600,
+  "startupTimeoutSeconds": 180,
+  "pi": "pi",
+  "launchers": {
+    "strata4-local": {
+      "label": "Strata 4",
+      "provider": "strata4",
+      "vision": true,
+      "model": "qwen4-35b-a3b-ud-iq4_xs",
+      "screen": "STRATA4-SERVER",
+      "engine": "strata",
+      "port": 8090
+    },
+    "strata-local": {
+      "label": "Strata",
+      "provider": "strata",
+      "vision": true,
+      "model": "qwen3.8-flash-next-iq2_xs",
+      "url": "http://127.0.0.1:8080",
+      "screen": "STRATA-SERVER",
+      "command": null
+    }
+  },
+  "piServices": [
+    "encoder",
+    "embedder"
+  ]
+}

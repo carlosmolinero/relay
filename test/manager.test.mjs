@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+
+test('local catalog changes preserve missing workflows and resolve engine models',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'relay-manager-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  process.env.RELAY_LOCAL_AGENTS_DIR=join(root,'agents');
+  process.env.RELAY_LOCAL_ENGINES_DIR=join(root,'engines');
+  const {managerList,manageDefinition,definitions}=await import('../agents.mjs');
+  const {executeWorkflow,validateProject}=await import('../runners.mjs');
+  const {saveProject,readProject}=await import('../projects.mjs');
+  const {types}=await import('../src/workflow.js');
+  const agent=(action,config,id='local-test')=>manageDefinition({kind:'agents',id,action,config});
+  const engine=(action,config)=>manageDefinition({kind:'engines',id:'local-server',action,config});
+  const graph={name:'Portable',description:'',nodes:['text','local-test','preview'].map(type=>({
+    id:type,type,name:type,x:10,y:15,isInput:type==='local-test',config:type==='text'?{text:'Hello'}:{custom:[1,2]}
+  })),edges:[{id:'one',source:'text',target:'local-test',input:'prompt'},{id:'two',source:'local-test',target:'preview',input:'value'}],
+    groups:[{id:'group',name:'Group',nodeIds:['local-test']}]};
+  await saveProject(root,graph);
+  const reopened=await readProject(root);
+  assert.deepEqual(reopened.nodes[1],graph.nodes[1]);
+  assert.deepEqual(reopened.edges,graph.edges);
+  assert.deepEqual(reopened.groups,graph.groups);
+  assert.match((await executeWorkflow(reopened,root)).steps[1].message,/Missing node/);
+  assert.throws(()=>agent('create',{},'../bad'));
+  assert.throws(()=>agent('create',{driver:'codex',name:'Bad',command:'x'},'text'));
+  assert.throws(()=>agent('create',{trustedMcpServers:{}}));
+  const spec={name:'Test',model:'test',engine:'llamacpp',modelPath:'~/model.gguf',visionPath:'~/vision.gguf',port:8311};
+  agent('create',spec);
+  const launcher=definitions.get('local-test').launchers['local-test'];
+  assert.equal(launcher.url,'http://127.0.0.1:8311');
+  assert.ok(launcher.args.includes('--mmproj'));
+  assert.equal(launcher.vision,true);
+  assert.equal(launcher.checkModel,true);
+  assert.throws(()=>agent('save',{...spec,engine:'no-such-engine'}),/Missing engine/);
+  assert.equal(definitions.get('local-test').launchers['local-test'],launcher);
+  agent('save',{...spec,enabled:false});
+  assert.equal(types['local-test'].enabled,false);
+  const server=createServer((req,res)=>res.end(JSON.stringify(req.url==='/v1/models'?{data:[{id:'test'}]}:{choices:[{message:{content:'ok'}}]})));
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>server.close());
+  engine('create',{name:'External',command:null,driver:'openai-compatible',port:server.address().port,checkModel:true});
+  const external={engine:'local-server',name:'Test',model:'test'};
+  agent('save',external);
+  assert.throws(()=>engine('reset'),/Missing engine/);
+  assert.equal((await executeWorkflow(validateProject(graph),root)).steps[1].output,'ok');
+  agent('save',{...external,model:'other'});
+  assert.match((await executeWorkflow(validateProject(graph),root)).steps[1].message,/Expected other/);
+  agent('reset');
+  assert.equal(types['local-test'],undefined);
+  engine('reset');
+  assert.deepEqual((await readProject(root)).nodes[1],graph.nodes[1]);
+  const bundled=managerList('agents').find(row=>row.id==='phonon').config;
+  const command=definitions.get('phonon').command;
+  agent('save',{...bundled,enabled:false},'phonon');
+  agent('save',{...bundled,enabled:true},'phonon');
+  assert.equal(definitions.get('phonon').command,command);
+  assert.equal(definitions.get('phonon').enabled,true);
+  agent('reset',undefined,'phonon');
+  assert.ok(server.listening);
+});

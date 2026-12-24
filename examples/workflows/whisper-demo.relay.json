@@ -1,0 +1,56 @@
+{
+  "name": "Whisper transcription",
+  "description": "Choose an audio file and run to transcribe it locally.",
+  "nodes": [
+    {
+      "id": "file",
+      "type": "file",
+      "name": "Audio",
+      "isInput": true,
+      "x": 0,
+      "y": 85,
+      "config": {
+        "path": "",
+        "mode": "path"
+      }
+    },
+    {
+      "id": "whisper",
+      "type": "whisper",
+      "name": "Whisper",
+      "isInput": false,
+      "x": 300,
+      "y": 85,
+      "config": {
+        "model": "",
+        "language": "",
+        "task": "transcribe",
+        "format": "text"
+      }
+    },
+    {
+      "id": "preview",
+      "type": "preview",
+      "name": "Transcript",
+      "isInput": false,
+      "x": 600,
+      "y": 0,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "audio",
+      "source": "file",
+      "target": "whisper",
+      "input": "audio"
+    },
+    {
+      "id": "out",
+      "source": "whisper",
+      "target": "preview",
+      "input": "value"
+    }
+  ],
+  "groups": []
+}

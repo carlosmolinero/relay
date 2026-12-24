@@ -1,0 +1,55 @@
+{
+  "name": "Microphone transcription",
+  "description": "Record, press Stop, then run to transcribe your latest take.",
+  "nodes": [
+    {
+      "id": "mic",
+      "type": "microphone",
+      "name": "Microphone",
+      "isInput": true,
+      "x": 0,
+      "y": 85,
+      "config": {
+        "path": ""
+      }
+    },
+    {
+      "id": "whisper",
+      "type": "whisper",
+      "name": "Whisper",
+      "isInput": false,
+      "x": 300,
+      "y": 85,
+      "config": {
+        "model": "",
+        "language": "",
+        "task": "transcribe",
+        "format": "text"
+      }
+    },
+    {
+      "id": "preview",
+      "type": "preview",
+      "name": "Transcript",
+      "isInput": false,
+      "x": 600,
+      "y": 0,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "audio",
+      "source": "mic",
+      "target": "whisper",
+      "input": "audio"
+    },
+    {
+      "id": "out",
+      "source": "whisper",
+      "target": "preview",
+      "input": "value"
+    }
+  ],
+  "groups": []
+}

@@ -1,0 +1,19 @@
+{
+  "name": "Phonon",
+  "driver": "tts-cli",
+  "description": "Speak English locally with Phonon 31M.",
+  "help": "Choose a voice and connect Play Audio to the WAV output. Uses the locally cached English model on CPU.",
+  "command": "../.relay/phonon/bin/python",
+  "args": ["-I", "{script}", "{model}", "{output}"],
+  "files": {"script": "phonon.py"},
+  "voiceFormat": "name",
+  "model": "Everly",
+  "voices": {
+    "Everly": "Everly · relaxed",
+    "Easton": "Easton · energetic",
+    "Harper": "Harper · friendly",
+    "Hadley": "Hadley · calm",
+    "Micah": "Micah · upbeat"
+  },
+  "timeoutSeconds": 120
+}

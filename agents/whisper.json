@@ -1,0 +1,11 @@
+{
+  "name": "Whisper",
+  "driver": "audio-cli",
+  "description": "Transcribe audio locally.",
+  "help": "Connect File to Audio. Leave language empty for automatic detection or enter a language code such as es or en. Connect Preview or Save result to the transcript.",
+  "command": "~/.local/share/relay-whisper/venv/bin/python",
+  "model": "small",
+  "files": { "script": "whisper.py" },
+  "args": ["-I", "{script}", "{model}", "{audio}", "{language}", "{task}", "{format}"],
+  "timeoutSeconds": 0
+}

@@ -1,0 +1,171 @@
+{
+  "name": "Classify files",
+  "description": "Classify the folder, resolve each filename and gather verified paths.",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "text",
+      "name": "Question",
+      "isInput": true,
+      "x": -228,
+      "y": -128,
+      "config": {
+        "text": "can you classify the files in the folder? $input\n\nOne entry per file\nfields: \nname_file\ntype: vector|image|other",
+        "values": {}
+      }
+    },
+    {
+      "id": "n1",
+      "type": "strata",
+      "name": "Classifier",
+      "isInput": false,
+      "x": 348,
+      "y": 80,
+      "config": {
+        "model": "",
+        "launcher": "strata4-local",
+        "mode": "pi",
+        "outputType": "json",
+        "responses": [
+          "YES",
+          "NO"
+        ],
+        "structured": false
+      }
+    },
+    {
+      "id": "7cc30564-0b44-40d9-b10b-8cae9acb63db",
+      "type": "preview",
+      "name": "Preview",
+      "isInput": false,
+      "x": 615,
+      "y": -330,
+      "config": {}
+    },
+    {
+      "id": "3f8dbb14-44c3-47f2-bad0-67e055c2a8d5",
+      "type": "folder",
+      "name": "Folder",
+      "isInput": false,
+      "x": -251,
+      "y": 277,
+      "config": {
+        "path": "examples/workflows"
+      }
+    },
+    {
+      "id": "4958fcbb-68cb-41be-add2-0135cf539378",
+      "type": "combine",
+      "name": "Combine text",
+      "isInput": false,
+      "x": 32,
+      "y": 67,
+      "config": {}
+    },
+    {
+      "id": "loop-foreach",
+      "type": "foreach",
+      "name": "Files",
+      "isInput": false,
+      "x": 620,
+      "y": 95,
+      "config": {
+        "arrayPath": "",
+        "fields": [
+          "name_file",
+          "type"
+        ],
+        "execution": "sequential",
+        "onError": "stop"
+      }
+    },
+    {
+      "id": "loop-file",
+      "type": "file",
+      "name": "Resolve filename",
+      "isInput": false,
+      "x": 960,
+      "y": 112,
+      "config": {
+        "path": "",
+        "mode": "path"
+      }
+    },
+    {
+      "id": "loop-collect",
+      "type": "collect",
+      "name": "Verified paths",
+      "isInput": false,
+      "x": 1230,
+      "y": 130,
+      "config": {}
+    },
+    {
+      "id": "loop-preview",
+      "type": "preview",
+      "name": "All paths",
+      "isInput": false,
+      "x": 1500,
+      "y": 35,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "b0943243-5d8d-444a-861e-d82c1277c026",
+      "source": "n1",
+      "target": "7cc30564-0b44-40d9-b10b-8cae9acb63db",
+      "input": "value"
+    },
+    {
+      "id": "d54fb5a3-47a5-4366-8dbf-534e3d9cb93d",
+      "source": "n0",
+      "target": "4958fcbb-68cb-41be-add2-0135cf539378",
+      "input": "template"
+    },
+    {
+      "id": "df0b8f79-ea1f-472a-bfc2-e2c627b07e52",
+      "source": "3f8dbb14-44c3-47f2-bad0-67e055c2a8d5",
+      "target": "4958fcbb-68cb-41be-add2-0135cf539378",
+      "input": "replacement"
+    },
+    {
+      "id": "db8d8646-8774-457a-b31e-bf5ac2306e2d",
+      "source": "4958fcbb-68cb-41be-add2-0135cf539378",
+      "target": "n1",
+      "input": "prompt"
+    },
+    {
+      "id": "b54460a7-2a94-459f-8ce0-c2273b5b9b63",
+      "source": "n1",
+      "target": "loop-foreach",
+      "input": "value"
+    },
+    {
+      "id": "84b8077b-39a4-49f7-9d92-b3300339889b",
+      "source": "loop-foreach",
+      "target": "loop-file",
+      "input": "path",
+      "output": 2
+    },
+    {
+      "id": "f0c7d39c-8f50-468f-bc21-28252004634d",
+      "source": "3f8dbb14-44c3-47f2-bad0-67e055c2a8d5",
+      "target": "loop-file",
+      "input": "folder"
+    },
+    {
+      "id": "57acd966-5f20-4026-a2b9-026a239f7a0f",
+      "source": "loop-file",
+      "target": "loop-collect",
+      "input": "value"
+    },
+    {
+      "id": "e77a3410-ff79-40da-8441-beda2cee089d",
+      "source": "loop-collect",
+      "target": "loop-preview",
+      "input": "value"
+    }
+  ],
+  "groups": []
+}

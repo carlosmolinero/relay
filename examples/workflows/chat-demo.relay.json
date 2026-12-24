@@ -1,0 +1,140 @@
+{
+  "name": "Voice and text chat",
+  "description": "Type a message or record one and press Stop.",
+  "nodes": [
+    {
+      "id": "microphone",
+      "type": "microphone",
+      "name": "",
+      "isInput": false,
+      "x": 0,
+      "y": 0,
+      "config": {
+        "path": ""
+      }
+    },
+    {
+      "id": "whisper",
+      "type": "whisper",
+      "name": "",
+      "isInput": false,
+      "x": 245,
+      "y": 0,
+      "config": {
+        "model": "",
+        "language": "",
+        "task": "transcribe",
+        "format": "text"
+      }
+    },
+    {
+      "id": "chat",
+      "type": "chat",
+      "name": "",
+      "isInput": false,
+      "x": 490,
+      "y": 0,
+      "config": {}
+    },
+    {
+      "id": "strata",
+      "type": "strata",
+      "name": "",
+      "isInput": false,
+      "x": 770,
+      "y": 0,
+      "config": {
+        "model": "",
+        "reuseSession": true,
+        "launcher": "strata4-local",
+        "mode": "pi"
+      }
+    },
+    {
+      "id": "reply",
+      "type": "reply",
+      "name": "",
+      "isInput": false,
+      "x": 1015,
+      "y": 0,
+      "config": {}
+    },
+    {
+      "id": "instructions",
+      "type": "text",
+      "name": "",
+      "isInput": false,
+      "x": 475,
+      "y": 190,
+      "config": {
+        "text": "You are a helpful assistant.",
+        "values": {}
+      }
+    },
+    {
+      "id": "phonon",
+      "type": "phonon",
+      "name": "",
+      "isInput": false,
+      "x": 1015,
+      "y": 175,
+      "config": {
+        "model": ""
+      }
+    },
+    {
+      "id": "playback",
+      "type": "playback",
+      "name": "",
+      "isInput": false,
+      "x": 1260,
+      "y": 175,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "microphone",
+      "target": "whisper",
+      "input": "audio"
+    },
+    {
+      "id": "e1",
+      "source": "whisper",
+      "target": "chat",
+      "input": "external"
+    },
+    {
+      "id": "e3",
+      "source": "chat",
+      "target": "strata",
+      "input": "prompt"
+    },
+    {
+      "id": "e4",
+      "source": "strata",
+      "target": "reply",
+      "input": "value"
+    },
+    {
+      "id": "e5",
+      "source": "instructions",
+      "target": "strata",
+      "input": "system"
+    },
+    {
+      "id": "to-phonon",
+      "source": "strata",
+      "target": "phonon",
+      "input": "prompt"
+    },
+    {
+      "id": "to-playback",
+      "source": "phonon",
+      "target": "playback",
+      "input": "audio"
+    }
+  ],
+  "groups": []
+}

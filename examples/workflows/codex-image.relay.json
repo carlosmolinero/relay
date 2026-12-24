@@ -1,0 +1,72 @@
+{
+  "name": "Codex image",
+  "description": "Generate and preview an image",
+  "nodes": [
+    {
+      "id": "text",
+      "type": "text",
+      "name": "Image prompt",
+      "isInput": true,
+      "x": 0,
+      "y": 0,
+      "config": {
+        "text": "Use image generation to create a square vintage screen print of an orange sailing boat on turquoise water beneath a large cream sun, navy pine trees, textured paper, no lettering.",
+        "values": {}
+      }
+    },
+    {
+      "id": "folder",
+      "type": "folder",
+      "name": "Output folder",
+      "isInput": false,
+      "x": 0,
+      "y": 290,
+      "config": {
+        "path": "codex-images"
+      }
+    },
+    {
+      "id": "codex",
+      "type": "codex",
+      "name": "Codex",
+      "isInput": false,
+      "x": 350,
+      "y": 100,
+      "config": {
+        "model": "",
+        "sandbox": "read-only",
+        "outputType": "image"
+      }
+    },
+    {
+      "id": "preview",
+      "type": "preview",
+      "name": "Preview",
+      "isInput": false,
+      "x": 700,
+      "y": 0,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "prompt",
+      "source": "text",
+      "target": "codex",
+      "input": "prompt"
+    },
+    {
+      "id": "writeFolder",
+      "source": "folder",
+      "target": "codex",
+      "input": "writeFolder"
+    },
+    {
+      "id": "value",
+      "source": "codex",
+      "target": "preview",
+      "input": "value"
+    }
+  ],
+  "groups": []
+}

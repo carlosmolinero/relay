@@ -1,0 +1,53 @@
+{
+  "name": "Bash example",
+  "description": "Convert text to uppercase with Bash and preview stdout.",
+  "nodes": [
+    {
+      "id": "text",
+      "type": "text",
+      "name": "",
+      "isInput": true,
+      "x": 0,
+      "y": 60,
+      "config": {
+        "text": "Hello from Relay!",
+        "values": {}
+      }
+    },
+    {
+      "id": "bash",
+      "type": "bash",
+      "name": "",
+      "isInput": false,
+      "x": 305,
+      "y": 90,
+      "config": {
+        "script": "tr '[:lower:]' '[:upper:]'"
+      }
+    },
+    {
+      "id": "preview",
+      "type": "preview",
+      "name": "",
+      "isInput": false,
+      "x": 610,
+      "y": 0,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "a",
+      "source": "text",
+      "target": "bash",
+      "input": "stdin"
+    },
+    {
+      "id": "b",
+      "source": "bash",
+      "target": "preview",
+      "input": "value"
+    }
+  ],
+  "groups": []
+}

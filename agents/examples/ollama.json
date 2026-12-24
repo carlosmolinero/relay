@@ -1,0 +1,9 @@
+{
+  "name": "Ollama",
+  "driver": "text-cli",
+  "description": "Run a local language model.",
+  "command": "ollama",
+  "model": "llama3.2",
+  "args": ["run", "{model}"],
+  "timeoutSeconds": 600
+}

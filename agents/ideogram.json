@@ -1,0 +1,24 @@
+{
+  "name": "Ideogram 4.6",
+  "driver": "image-cli",
+  "description": "Generate a local PNG.",
+  "help": "Connect a prompt to generate a PNG locally. Connected width, height and seed values override the settings below.",
+  "directory": "~/.local/llm-models/ideogram",
+  "command": "{dir}/runtime/sd-cli",
+  "files": {
+    "checkpoint": "{dir}/ideogram_4.6-Q4_K_M.gguf",
+    "encoder": "{dir}/Qwen3-VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "~/.local/llm-models/moss-image/flux2-vae.safetensors"
+  },
+  "args": [
+    "--diffusion-model", "{checkpoint}", "--llm", "{encoder}", "--vae", "{vae}",
+    "--backend", "diffusion=vulkan0,te=cpu,vae=cpu", "--max-vram", "vulkan0=3",
+    "--auto-fit", "off", "--offload-to-cpu", "--flash-attn", "on", "--vae-tiling",
+    "--scheduler", "logit_normal", "--cfg-scale", "1", "--sampling-method", "euler", "--steps", "12",
+    "-W", "{width}", "-H", "{height}", "-s", "{seed}", "-t", "8", "-o", "{output}", "-p", "{prompt}"
+  ],
+  "detail": "12 steps",
+  "width": 512,
+  "height": 512,
+  "timeoutSeconds": 1800
+}

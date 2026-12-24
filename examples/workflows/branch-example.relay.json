@@ -1,0 +1,97 @@
+{
+  "name": "Branch example",
+  "description": "Route a structured answer to one preview",
+  "nodes": [
+    {
+      "id": "n0",
+      "type": "text",
+      "name": "Question",
+      "isInput": true,
+      "x": 0,
+      "y": 125,
+      "config": {
+        "text": "Is 12 smaller than 2?",
+        "values": {}
+      }
+    },
+    {
+      "id": "n1",
+      "type": "strata",
+      "name": "Classifier",
+      "isInput": false,
+      "x": 300,
+      "y": 165,
+      "config": {
+        "model": "",
+        "launcher": "strata4-local",
+        "mode": "direct",
+        "responses": [
+          "YES",
+          "NO"
+        ],
+        "structured": true
+      }
+    },
+    {
+      "id": "n2",
+      "type": "branch",
+      "name": "Answer",
+      "isInput": false,
+      "x": 535,
+      "y": 135,
+      "config": {
+        "responses": [
+          "YES",
+          "NO"
+        ]
+      }
+    },
+    {
+      "id": "n3",
+      "type": "preview",
+      "name": "Yes",
+      "isInput": false,
+      "x": 865,
+      "y": -100,
+      "config": {}
+    },
+    {
+      "id": "n4",
+      "type": "preview",
+      "name": "No",
+      "isInput": false,
+      "x": 865,
+      "y": 245,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "w0",
+      "source": "n0",
+      "target": "n1",
+      "input": "prompt"
+    },
+    {
+      "id": "w1",
+      "source": "n1",
+      "target": "n2",
+      "input": "value"
+    },
+    {
+      "id": "w2",
+      "source": "n2",
+      "target": "n3",
+      "input": "value",
+      "output": 0
+    },
+    {
+      "id": "w3",
+      "source": "n2",
+      "target": "n4",
+      "input": "value",
+      "output": 1
+    }
+  ],
+  "groups": []
+}

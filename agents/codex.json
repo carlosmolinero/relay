@@ -1,0 +1,9 @@
+{
+  "name": "Codex",
+  "driver": "codex",
+  "description": "Run a Codex task.",
+  "help": "Choose Text for a reply or File or Image for a saved result. Connect a Folder to Write folder for output files. Connect Image to Preview to see it inline.",
+  "command": "codex",
+  "model": "",
+  "timeoutSeconds": 600
+}

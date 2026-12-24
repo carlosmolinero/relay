@@ -1,0 +1,10 @@
+{
+  "name": "llama.cpp",
+  "driver": "openai-compatible",
+  "command": "llama-server",
+  "args": ["-m", "{modelPath}", "--alias", "{model}", "--host", "127.0.0.1", "--port", "{port}", "-c", "{contextSize}", "-ngl", "{gpuLayers}"],
+  "visionArgs": ["--mmproj", "{visionPath}"],
+  "contextSize": 8192,
+  "gpuLayers": 0,
+  "checkModel": true
+}

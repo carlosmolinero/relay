@@ -1,0 +1,11 @@
+{
+  "name": "Local image",
+  "driver": "image-cli",
+  "description": "Render with sd-cli.",
+  "command": "sd-cli",
+  "files": { "checkpoint": "~/models/model.safetensors" },
+  "args": ["-m", "{checkpoint}", "-W", "{width}", "-H", "{height}", "-s", "{seed}", "-o", "{output}", "-p", "{prompt}"],
+  "width": 512,
+  "height": 512,
+  "timeoutSeconds": 1800
+}

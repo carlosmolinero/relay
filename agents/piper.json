@@ -1,0 +1,12 @@
+{
+  "name": "Piper TTS",
+  "driver": "tts-cli",
+  "description": "Speak text locally.",
+  "help": "Connect a text response. Select the matching voice and connect Play Audio or Save result to the WAV output.",
+  "directory": "../.relay/piper",
+  "command": "bin/python",
+  "model": "en_US-lessac-medium",
+  "voices": {"en_US-lessac-medium":"English · Lessac", "es_ES-davefx-medium":"Spanish · DaveFX"},
+  "args": ["-I", "-m", "piper", "-m", "{model}", "-f", "{output}"],
+  "timeoutSeconds": 120
+}

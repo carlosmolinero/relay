@@ -1,0 +1,7 @@
+Relay is experimental software. Use it at your own risk.
+
+Relay can run local commands, start servers, modify or delete files, and use substantial memory, disk space and processing power. Workflows, AI agents and third-party tools can produce unexpected results, send data to external services or incur charges. A trusted MCP tool may act outside an agent’s workspace. Relay does not automatically isolate these tools in containers.
+
+Review every workflow, command, folder permission and tool before running it. Use the least access needed, back up important data and keep credentials out of prompts and shared files.
+
+Relay is provided “as is”, without warranty. To the fullest extent permitted by applicable law, the copyright holders and contributors disclaim liability for damages arising from using or being unable to use Relay, including data loss, system damage and financial loss. See sections 15–17 of the GNU AGPLv3. This notice does not exclude liability that cannot lawfully be excluded or limit your rights under the license.

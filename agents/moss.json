@@ -1,0 +1,15 @@
+{
+  "name": "MOSS Turbo",
+  "driver": "moss",
+  "description": "Generate an image locally.",
+  "help": "Generates a PNG using the local MOSS service. Width, height and seed can come from connected inputs.",
+  "url": "http://127.0.0.1:8083",
+  "command": "moss-image",
+  "args": ["serve"],
+  "services": ["encoder"],
+  "preset": "turbo",
+  "detail": "4 steps",
+  "width": 512,
+  "height": 512,
+  "timeoutSeconds": 900
+}

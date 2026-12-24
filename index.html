@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9fd">
+  <title>Relay — Workflow editor</title>
+  <link rel="stylesheet" href="./src/styles.css">
+  <script type="module" src="./src/start.js"></script>
+</head>
+<body class="pending-risk">
+  <section id="risk-screen" aria-labelledby="risk-title">
+    <form id="risk-form">
+      <strong class="risk-brand">Relay</strong>
+      <h1 id="risk-title">Before you use Relay</h1>
+      <noscript>Enable JavaScript to read and acknowledge the notice.</noscript>
+      <div id="risk-text"></div>
+      <p>© 2026 Carlos Molinero · <a href="/LICENSE" target="_blank" rel="noopener">GNU AGPLv3</a> · <a href="/third-party" target="_blank" rel="noopener">Third-party notices</a></p>
+      <label><input id="risk-check" type="checkbox" required disabled> I have read and accept the risks described above.</label>
+      <small>Saved in this browser on this address until the notice changes or site data is cleared.</small>
+      <div id="risk-status" role="status"></div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary-button" id="decline-risk">Decline</button>
+        <button type="submit" class="primary-button" id="accept-risk" disabled>Accept and open Relay</button>
+      </div>
+    </form>
+  </section>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" data-icon="relay"></span>
+      <span>relay<span class="brand-period">.</span></span>
+    </div>
+    <button id="projects-button" class="secondary-button" aria-haspopup="dialog" title="Open projects (Ctrl or ⌘ + O)">
+      <span data-icon="folder"></span>Projects<span data-icon="chevron-down"></span>
+    </button>
+    <button id="settings-button" class="secondary-button" aria-haspopup="dialog">Settings</button>
+    <div class="top-actions">
+      <span id="save-status" class="save-status"><i></i><span>Project ready</span></span>
+      <button id="stop-button" hidden class="primary-button">■ Stop run</button>
+      <button id="run-button" class="primary-button" title="Run workflow (Ctrl or ⌘ + Enter)">
+        <span data-icon="play"></span><span>Run workflow</span>
+      </button>
+    </div>
+  </header>
+
+  <dialog id="node-manager" aria-labelledby="manager-title">
+    <div class="manager-head"><h2 id="manager-title">Node Manager</h2><button class="secondary-button" id="manager-close">Done</button></div>
+    <div id="manager-content"></div>
+    <div id="manager-status" role="status"></div>
+  </dialog>
+  <main class="layout" id="layout">
+    <aside class="library" aria-label="Node library">
+      <div class="panel-heading library-heading">
+        <h2>Node library</h2>
+        <button id="manage-nodes" class="secondary-button" aria-haspopup="dialog">Manage nodes</button>
+      </div>
+      <label class="search">
+        <span data-icon="search"></span>
+        <input id="node-search" type="search" placeholder="Search nodes…" aria-label="Search nodes">
+      </label>
+      <div id="library-list" class="library-list"></div>
+      <div class="library-tip">
+        <span class="tip-icon" data-icon="pointer"></span>
+        <div><strong>Sub-workflows</strong><p>Shift-click nodes or drag a selection box to group them.</p></div>
+      </div>
+    </aside>
+
+    <section class="workspace" aria-label="Workflow workspace">
+      <header class="workflow-header">
+        <div class="workflow-overview">
+          <div class="workflow-mark" data-icon="workflow"></div>
+          <div class="workflow-copy">
+            <div class="title-row">
+              <h1 id="workflow-title">Draft with context</h1>
+              <button id="rename-button" class="icon-button rename-button" title="Rename workflow" aria-label="Rename workflow" data-icon="pencil"></button>
+            </div>
+            <p id="workflow-description">Combine reusable prompts, local files, and AI agents.</p>
+          </div>
+        </div>
+        <div class="workflow-nav">
+          <div class="tabs" role="tablist" aria-label="Workflow views">
+            <button type="button" class="tab active" id="editor-tab" role="tab" aria-selected="true" aria-controls="editor" data-tab="editor"><span data-icon="workflow"></span>Editor</button>
+            <button type="button" class="tab" id="chat-tab" role="tab" aria-selected="false" aria-controls="chat" data-tab="chat"><span data-icon="chat"></span>Chat</button>
+            <button type="button" class="tab" id="form-tab" role="tab" aria-selected="false" aria-controls="form" data-tab="form"><span data-icon="form"></span>Form</button>
+            <button type="button" class="tab" id="history-tab" role="tab" aria-selected="false" aria-controls="history" data-tab="history"><span data-icon="history"></span>Run history</button>
+          </div>
+          <div class="workspace-controls">
+            <span class="graph-count" id="graph-count"></span>
+            <button id="toggle-library" class="icon-button panel-toggle" aria-label="Toggle node library" aria-expanded="false" title="Node library" data-icon="grid"></button>
+            <button id="toggle-inspector" class="icon-button panel-toggle" aria-label="Toggle inspector" aria-expanded="false" title="Inspector" data-icon="sliders"></button>
+          </div>
+        </div>
+      </header>
+
+      <div id="editor" role="tabpanel" aria-labelledby="editor-tab" class="editor">
+        <div class="viewport" id="viewport" aria-label="Workflow canvas">
+          <canvas id="edges" class="edges" aria-hidden="true"></canvas>
+          <div class="world" id="group-layer"></div>
+          <div id="world" class="world"></div>
+          <div id="marquee" hidden></div>
+          <button type="button" class="primary-button" id="create-group" title="Group selection (Ctrl or ⌘ + G)" hidden>
+            <span data-icon="workflow"></span>Create sub-workflow
+          </button>
+          <div id="canvas-hint" class="canvas-hint" hidden></div>
+          <div class="canvas-controls" aria-label="Canvas controls">
+            <button class="icon-button active" id="select-mode" aria-label="Select mode" aria-pressed="true" title="Drag to select nodes or Shift-click to group" data-icon="pointer"></button>
+            <button class="icon-button" id="pan-mode" aria-label="Pan mode" aria-pressed="false" title="Pan mode (or hold Space)" data-icon="hand"></button>
+            <i></i>
+            <button class="icon-button" id="zoom-out" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+            <button class="zoom-value" id="zoom-value" aria-label="Reset zoom" title="Reset zoom">100%</button>
+            <button class="icon-button" id="zoom-in" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+            <i></i>
+            <button class="icon-button" id="fit-view" aria-label="Fit workflow to view" title="Fit to view" data-icon="fit"></button>
+          </div>
+          <button id="minimap" class="minimap" title="Recenter canvas" aria-label="Recenter canvas">
+            <canvas id="minimap-drawing" aria-hidden="true"></canvas>
+          </button>
+        </div>
+        <section class="execution" aria-label="Execution log">
+          <button type="button" id="log-toggle" class="log-toggle" aria-expanded="false" aria-controls="log-content">
+            <span class="log-title"><span data-icon="terminal"></span>Execution log</span>
+            <span id="log-summary" class="log-summary"></span>
+            <span class="log-chevron" data-icon="chevron-up"></span>
+          </button>
+          <div id="log-content" class="log-content" hidden></div>
+        </section>
+      </div>
+
+      <section id="form" role="tabpanel" aria-labelledby="form-tab" class="form-view" hidden>
+        <div class="form-card">
+          <div class="form-heading">
+            <h2>Workflow inputs</h2>
+            <p>Changes save automatically to this project.</p>
+          </div>
+          <div id="form-fields"></div>
+          <div class="form-footer">
+            <div id="form-feedback-audio" class="audio-results"></div>
+          <div id="form-feedback" role="status"></div>
+            <div id="form-actions"></div>
+          </div>
+        </div>
+      </section>
+      <section id="chat" role="tabpanel" aria-labelledby="chat-tab" hidden>
+        <div class="conversation-bar"><select id="threads" aria-label="Conversation"></select>
+          <button class="secondary-button" id="new-thread">+ New chat</button>
+          <button class="secondary-button" id="clear-thread">Clear</button></div>
+        <div id="messages" role="log"></div>
+        <details id="activity" hidden>
+          <summary><span id="activity-label"></span><span id="activity-clock"></span></summary>
+          <ol id="activity-list"></ol>
+        </details>
+        <form id="composer">
+          <div id="chat-status" role="status"></div>
+          <div id="chat-paths" aria-label="Attachments"></div>
+          <textarea rows="3" aria-label="Message" id="draft" placeholder="Write a message…"></textarea>
+          <button type="button" id="attach" class="secondary-button">Attach file</button>
+          <button type="button" id="attach-folder" class="secondary-button">Attach folder</button>
+          <div id="voice"></div>
+          <label id="speech-option"><input id="speak-replies" type="checkbox" checked> Speak replies</label>
+          <button type="button" class="secondary-button" id="stop-speech" hidden>Stop speaking</button>
+          <button id="send" class="primary-button">Send</button>
+        </form>
+      </section>
+      <section id="history" role="tabpanel" aria-labelledby="history-tab" class="history" hidden></section>
+    </section>
+
+    <aside class="inspector" aria-label="Inspector">
+      <div class="panel-heading inspector-heading">
+        <div><span data-icon="sliders"></span><h2>Inspector</h2></div>
+        <button id="close-inspector" class="icon-button panel-toggle" aria-label="Close inspector" data-icon="close"></button>
+      </div>
+      <div id="inspector-body" class="inspector-body"></div>
+    </aside>
+  </main>
+
+  <dialog id="projects-dialog" class="rename-dialog" aria-labelledby="projects-heading">
+    <div class="projects-heading">
+      <h2 id="projects-heading">Projects</h2>
+      <button id="close-projects" class="icon-button" data-icon="close" aria-label="Close projects"></button>
+    </div>
+    <div id="project-browser">
+      <div class="project-actions">
+        <button id="new-project" class="primary-button"><span data-icon="plus"></span>New project</button>
+        <button id="save-as" class="secondary-button"><span data-icon="save"></span>Save as…</button>
+        <button id="save-now" class="secondary-button" title="Save project (Ctrl or ⌘ + S)">Save</button>
+      </div>
+      <h3 class="group-title">Open project</h3>
+      <div id="project-list"></div>
+      <p class="project-note" id="project-root"></p>
+    </div>
+    <form id="create-project" hidden>
+      <label class="field"><span>Project name</span><input id="project-name" required maxlength="70" autocomplete="off"></label>
+      <p class="project-note" id="project-note"></p>
+      <div class="dialog-actions">
+        <button type="button" id="back-projects" class="secondary-button">Back</button>
+        <button class="primary-button" id="create-submit" type="submit">Create project</button>
+      </div>
+    </form>
+    <p id="project-error" role="alert" hidden></p>
+  </dialog>
+  <dialog id="rename-dialog" class="rename-dialog">
+    <form id="rename-form">
+      <h2>Edit workflow details</h2>
+      <label class="field"><span>Name</span><input id="rename-input" required maxlength="70"></label>
+      <label class="field"><span>Description</span><input id="description-input" maxlength="160"></label>
+      <div class="dialog-actions">
+        <button type="button" id="cancel-rename" class="secondary-button">Cancel</button>
+        <button class="primary-button" type="submit">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="path-dialog" class="path-dialog">
+    <h2 id="path-heading">Choose a local file</h2>
+    <div class="path-tools">
+      <button id="path-up" class="icon-button" data-icon="chevron-up" aria-label="Parent folder" title="Parent folder"></button>
+      <button id="path-home" class="icon-button" data-icon="home" aria-label="Home folder" title="Home folder"></button>
+      <input id="path-location" aria-label="Local path" autocomplete="off" spellcheck="false">
+      <button id="path-go" class="secondary-button">Go</button>
+    </div>
+    <div id="path-entries" class="path-entries"></div>
+    <div class="dialog-actions">
+      <button id="cancel-path" class="secondary-button">Cancel</button>
+      <button id="use-path" class="primary-button">Use file</button>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

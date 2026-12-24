@@ -1,0 +1,3 @@
+* text=auto eol=lf
+src/chat-vendor.js linguist-vendored=true -whitespace
+src/chat-licenses.txt -whitespace
