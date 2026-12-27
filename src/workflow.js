@@ -33,8 +33,8 @@ export const types = {
   chat: {
     name:'Chat Input', group:'Chat', icon:'chat', color:'blue',
     description:'Receive typed or external text.',
-    help:'Send a message from Chat, or wire Whisper to External text and press Stop. Typed turns bypass the external source.',
-    defaults:{},
+    help:'Connect Text to Message on Run for the opening request. Connect Whisper to External text for recordings. Typed replies bypass both inputs.',
+    defaults:{runMessage:''},
   },
   memory: {
     name:'Conversation History', group:'Chat', icon:'layers', color:'violet',
@@ -162,7 +162,7 @@ export function inputs(node) {
   if (isGate(node.type)) return node.type === 'not' ? ['a'] : ['a','b'];
   switch (types[node.type]?.driver ?? node.type) {
     case 'bash': return ['stdin'];
-    case 'chat': return ['external'];
+    case 'chat': return ['external','runMessage'];
     case 'memory': return ['message','system'];
     case 'ask': return ['question'];
     case 'reply': return ['value'];
@@ -188,6 +188,7 @@ export function inputs(node) {
 }
 
 export function portLabel(port) {
+  if (port === 'runMessage') return 'Message on Run';
   if (['external','message','system','question'].includes(port)) return {external:'External text', message:'Message',system:'System instructions',question:'Question'}[port];
   if (port === 'a' || port === 'b') return port.toUpperCase();
   if (port === 'audio') return 'Audio';
@@ -226,7 +227,8 @@ export function nodeHeight(node) {
   if (node.type === 'bash') return 126;
   if (node.type === 'playback') return 128;
   if (node.type === 'memory') return 144;
-  if (node.type === 'chat' || node.type === 'ask') return 119;
+  if (node.type === 'chat') return 145;
+  if (node.type === 'ask') return 119;
   if (node.type === 'microphone') return 150;
   if (isGate(node.type)) return node.type === 'not' ? 100 : 126;
   if (types[node.type]?.driver === 'codex') return 207;
@@ -357,7 +359,7 @@ export function nodeSummary({ type, config }) {
   if (profile.problem) return profile.enabled ? 'Needs setup' : 'Disabled';
   switch (profile.driver ?? type) {
     case 'bash': return config.script.trim().split('\n')[0] || 'Enter a Bash script';
-    case 'chat': return 'Chat tab or transcript';
+    case 'chat': return 'Chat, voice or Run';
     case 'reply': return 'Send to conversation';
     case 'memory': return config.limit + ' recent messages';
     case 'ask': return config.question;
@@ -499,6 +501,10 @@ export function evaluateGate(node, input) {
 // Follow the microphone forward first. Required side inputs must not activate
 // their other consumers. Group control wires act as dependencies between members.
 export function microphoneWorkflow(project, micId) {
+  return downstreamWorkflow({...project,edges:project.edges.filter(e=>e.input!=='runMessage')},micId);
+}
+
+function downstreamWorkflow(project, micId) {
   const members = new Map(project.groups.map(g => [g.id,g.nodeIds]));
   const next = new Map(project.nodes.map(n => [n.id,[]]));
   const previous = new Map(project.nodes.map(n => [n.id,[]]));
@@ -522,5 +528,34 @@ export function microphoneWorkflow(project, micId) {
 
 // A typed turn starts at Chat Input. Exclude its optional transcription chain.
 export function chatWorkflow(project, id) {
-  return microphoneWorkflow({...project, edges:project.edges.filter(e=>e.target !== id || e.input !== 'external')},id);
+  return downstreamWorkflow({...project, edges:project.edges.filter(e=>e.target !== id || !['external','runMessage'].includes(e.input))},id);
+}
+
+// Run preserves independent branches and shared inputs. Drop only the unused
+// transcription chain when an opening message is connected.
+export function openingWorkflow(project) {
+  const starts = new Set(project.edges.filter(e=>e.input==='runMessage').map(e=>e.target));
+  if (!starts.size) return project;
+  const pending = new Set();
+  const edges = project.edges.filter(e=>{
+    if (e.input!=='external' || !starts.has(e.target)) return true;
+    pending.add(e.source);
+    return false;
+  });
+  const skip = new Set();
+  const remaining = new Map();
+  for (const e of edges) remaining.set(e.source,(remaining.get(e.source)||0)+1);
+  while (pending.size) {
+    const id = pending.values().next().value;
+    pending.delete(id);
+    if (remaining.get(id) || skip.has(id)) continue;
+    skip.add(id);
+    for (const e of edges) if (e.target===id) {
+      remaining.set(e.source,remaining.get(e.source)-1);
+      pending.add(e.source);
+    }
+  }
+  const groups=project.groups.map(g=>({...g,nodeIds:g.nodeIds.filter(id=>!skip.has(id))})).filter(g=>g.nodeIds.length);
+  for (const g of project.groups) if (!groups.some(item=>item.id===g.id)) skip.add(g.id);
+  return {...project,groups,nodes:project.nodes.filter(n=>!skip.has(n.id)),edges:edges.filter(e=>!skip.has(e.source)&&!skip.has(e.target))};
 }

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chatWorkflow} from '../src/workflow.js';
+import {join} from 'node:path';
+import {chatWorkflow,microphoneWorkflow,openingWorkflow,inputs,portLabel} from '../src/workflow.js';
 import {chatHistory, executeWorkflow, validateProject} from '../runners.mjs';
 
 const nodes = ['text','chat','ask','reply'].map(type=>({
@@ -39,7 +40,20 @@ test('chat forwards multiple validated paths and supports older file requests',a
     message:'Read',ask:async q=>q,...options
   });
   const result=await run({attachments:[{kind:'file',path:'README.md'},{kind:'folder',path:'src'}]});
-  assert.equal(result.steps.at(-1).output,'Read\n\nAttached file: '+process.cwd()+'/README.md\nAttached folder: '+process.cwd()+'/src');
-  assert.equal((await run({attachment:'README.md'})).steps[0].output,'Read\n\nAttached file: '+process.cwd()+'/README.md');
+  assert.equal(result.steps.at(-1).output,'Read\n\nAttached file: '+join(process.cwd(),'README.md')+'\nAttached folder: '+join(process.cwd(),'src'));
+  assert.equal((await run({attachment:'README.md'})).steps[0].output,'Read\n\nAttached file: '+join(process.cwd(),'README.md'));
   assert.equal((await run({attachments:[{kind:'folder',path:'README.md'}]})).status,'error');
+});
+
+test('opening wire, typed reply and external recording select independent sources',async()=>{
+  const start={...nodes[0],id:'initial',config:{text:'Draw the plan'}};
+  const full=validateProject({...graph,nodes:[...nodes,start],edges:[...edges,{id:'run',source:'initial',target:'chat',input:'runMessage'}]});
+  assert(inputs(nodes[1]).includes('runMessage'));
+  assert.equal(portLabel('runMessage'),'Message on Run');
+  for(const [workflow,expected,unused] of [[full,'Draw the plan',['text']],[chatWorkflow(full,'chat'),'Edit',['initial','text']],[microphoneWorkflow(full,'text'),'Transcript',['initial']]]){
+    const result=await executeWorkflow(workflow,process.cwd(),null,{},undefined,undefined,{message:'Edit',ask:async q=>q});
+    assert.equal(result.steps.at(-1).output,expected);
+    assert(!result.steps.some(s=>unused.includes(s.nodeId)));
+  }
+  assert.deepEqual(openingWorkflow(graph),graph);
 });
