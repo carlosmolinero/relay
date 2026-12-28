@@ -184,6 +184,15 @@
         <button id="save-as" class="secondary-button"><span data-icon="save"></span>Save as…</button>
         <button id="save-now" class="secondary-button" title="Save project (Ctrl or ⌘ + S)">Save</button>
       </div>
+      <section class="workflow-sharing" aria-label="Share workflows">
+        <div class="project-actions">
+          <button id="export-workflow" class="secondary-button">Export workflow</button>
+          <button id="import-workflow" class="secondary-button">Import workflow…</button>
+          <input type="file" id="workflow-file" hidden accept=".json,application/json">
+        </div>
+        <label><input id="clear-paths" type="checkbox"> Clear File and Folder paths on export</label>
+        <p class="project-note">Shares the current workflow as JSON. Files and chat history stay here. Check prompts, paths and scripts for private information.</p>
+      </section>
       <h3 class="group-title">Open project</h3>
       <div id="project-list"></div>
       <p class="project-note" id="project-root"></p>

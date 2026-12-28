@@ -559,3 +559,30 @@ export function openingWorkflow(project) {
   for (const g of project.groups) if (!groups.some(item=>item.id===g.id)) skip.add(g.id);
   return {...project,groups,nodes:project.nodes.filter(n=>!skip.has(n.id)),edges:edges.filter(e=>!skip.has(e.source)&&!skip.has(e.target))};
 }
+
+// Transfer only the persisted graph. Runtime chat, results and recording paths stay local.
+export function transferGraph(graph, clearPaths = false) {
+  if (!graph || typeof graph.name !== 'string' || !graph.name.trim() ||
+      typeof graph.description !== 'string' || !Array.isArray(graph.nodes) ||
+      !Array.isArray(graph.edges) || !Array.isArray(graph.groups ?? [])) {
+    throw Error('Choose a Relay workflow JSON file.');
+  }
+  const {name,description,nodes,edges,groups=[]}=structuredClone(graph);
+  for (const n of nodes) {
+    if (!n || typeof n.type!=='string' || !n.config || typeof n.config!=='object' || Array.isArray(n.config))
+      throw Error('Invalid workflow node.');
+    if (n.type==='microphone' || (clearPaths && ['file','folder'].includes(n.type))) n.config.path='';
+  }
+  return {name,description,nodes,edges,groups};
+}
+
+export function importName(name, projects) {
+  const clean=name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim().replace(/^\.+/,'').replace(/[. ]+$/,'') || 'Workflow';
+  const base=/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? 'Workflow '+clean : clean;
+  const taken=new Set(projects.flatMap(p=>[p.name,p.file.replace(/\.relay\.json$/i,'')]).map(s=>s.toLowerCase()));
+  for(let i=1;;i++){
+    const suffix=i===1?'':' ('+i+')';
+    const candidate=base.slice(0,70-suffix.length).trimEnd()+suffix;
+    if(!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}

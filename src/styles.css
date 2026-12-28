@@ -781,3 +781,9 @@ body.pending-risk > :not(#risk-screen) { display:none !important; }
 #risk-form label { display:flex; align-items:center; gap:10px; padding-top:16px; border-top:1px solid var(--border); font-weight:600; }
 #risk-check { width:18px; height:18px; flex:none; accent-color:var(--accent); }
 #risk-status { color:var(--accent-dark); line-height:1.5; }
+
+.workflow-sharing { border-block: 1px solid var(--border, #8885); padding: 14px 0; margin-bottom: 18px; }
+.workflow-sharing .project-actions { margin-bottom: 10px; }
+.workflow-sharing label { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.workflow-sharing .project-note { margin: 6px 0 0; }
+#projects-dialog #project-list { max-height: min(36vh, 360px); }
