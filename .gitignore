@@ -12,6 +12,8 @@
 !/THIRD_PARTY.md
 !/index.html
 !/package.json
+!/paths.mjs
+!/CONFIGURATION.md
 !/agents.mjs
 !/discovery.mjs
 !/engines.mjs

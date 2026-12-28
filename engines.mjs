@@ -1,9 +1,10 @@
+import {paths} from './paths.mjs';
 import {join, dirname, resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 
 export const enginesDir=fileURLToPath(new URL('./engines/',import.meta.url));
-export const localEngines=process.env.RELAY_LOCAL_ENGINES_DIR || join(enginesDir,'local');
+export const localEngines=paths.engines;
 export const validKey=id=>typeof id==='string' && /^[a-z][a-z0-9_-]{0,63}$/.test(id) && !(id in Object.prototype);
 const string=s=>typeof s==='string' && s.trim() && !s.includes('\0');
 const fields=['model','modelPath','visionPath','port','contextSize','gpuLayers'];

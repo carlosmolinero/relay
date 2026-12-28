@@ -4,8 +4,8 @@ Relay reads one JSON file per agent when the server starts. The filename without
 
 ## Set up this computer
 
-1. Create an `agents/local` folder next to this guide. A file there with the same name as a bundled file overrides its top-level fields. Arrays and nested objects are replaced as a whole. Set `RELAY_LOCAL_AGENTS_DIR` to use another directory for overrides.
-2. For example, put the following in `agents/local/codex.json` to point to a particular Codex executable. Replace the path with your installation, or use just `codex` to search PATH.
+1. Run `node paths.mjs` from the repository root and create the directory printed under `agents`. This guide calls that directory `<agents>`. See the [configuration standard](../CONFIGURATION.md). A file there with the same name as a bundled file overrides its top-level fields. Arrays and nested objects are replaced as a whole. Set `RELAY_LOCAL_AGENTS_DIR` to use another directory for overrides.
+2. For example, put the following in `<agents>/codex.json` to point to a particular Codex executable. Replace the path with your installation, or use just `codex` to search PATH.
 
    ```json
    {
@@ -19,7 +19,7 @@ Relay reads one JSON file per agent when the server starts. The filename without
 
 ## Add a model
 
-Copy [examples/ollama.json](examples/ollama.json) or [examples/local-image.json](examples/local-image.json) to `agents/local/`. Set the model or checkpoint to one already installed. Use a new filename to create another library node. Put portable definitions in `agents/` when distributing the source. Share the corresponding definition alongside any graph that uses a custom ID.
+Copy [examples/ollama.json](examples/ollama.json) or [examples/local-image.json](examples/local-image.json) to `<agents>/`. Set the model or checkpoint to one already installed. Use a new filename to create another library node. Put portable definitions in `agents/` when distributing the source. Share the corresponding definition alongside any graph that uses a custom ID.
 
 For a language server you can supply `name`, `engine` and `model` instead of a driver. See the [engine and migration guide](../README.md#node-manager-and-moving-a-workflow). The manager also accepts complete JSON for any driver below.
 
@@ -45,11 +45,11 @@ Enter one argument per array element. Relay launches executables directly and pa
 
 See [strata.json](strata.json) for the two bundled profiles. Each launcher specifies a label, loopback HTTP base URL, Pi provider, model ID and foreground command with arguments. Relay checks `/health` and sends direct requests to `/v1/chat/completions`. Pi mode uses the local Pi provider settings, which should point to the same URL. Server executables are only needed when the endpoint is offline and are checked at launch. Older detached launcher definitions must be updated before use.
 
-The optional `screen` field runs the foreground command in a private GNU Screen on Linux. Omit it for a regular child process. Do not daemonize or reuse another session inside a start command. Set `command` to null to require an external server. Pi's `piServices` and MOSS's `services` list helper names from [services](services/). They share the encoder on port 8081. Use empty arrays for installations without those dependencies. A local `agents/local/services/<name>.json` replaces the corresponding helper definition, including for bundled agents. Public helper profiles use `llama-server` on PATH. The optional legacy Strata launcher expects a server already running unless a local command is configured. Only run trusted workflows in Pi mode, as its tools can read and modify local files.
+The optional `screen` field runs the foreground command in a private GNU Screen on Linux. Omit it for a regular child process. Do not daemonize or reuse another session inside a start command. Set `command` to null to require an external server. Pi's `piServices` and MOSS's `services` list helper names from [services](services/). They share the encoder on port 8081. Use empty arrays for installations without those dependencies. A local `<agents>/services/<name>.json` replaces the corresponding helper definition, including for bundled agents. Public helper profiles use `llama-server` on PATH. The optional legacy Strata launcher expects a server already running unless a local command is configured. Only run trusted workflows in Pi mode, as its tools can read and modify local files.
 
 ## Timeouts
 
-The Inspector lets you set **Execution timeout** for each agent and **Server startup timeout** for Strata and MOSS. Default follows the installed JSON. The keys are `timeoutSeconds` (600 if omitted) and `startupTimeoutSeconds` (180 if omitted, per service). Use 0 for no deadline, or 1–86400 whole seconds. A project override is stored as a decimal string in the node's config. Selecting Default removes the override on save. Changes apply to the next run. For example, to disable the default time limit for Strata on this computer, put `{"timeoutSeconds": 0}` in `agents/local/strata.json` and restart Relay.
+The Inspector lets you set **Execution timeout** for each agent and **Server startup timeout** for Strata and MOSS. Default follows the installed JSON. The keys are `timeoutSeconds` (600 if omitted) and `startupTimeoutSeconds` (180 if omitted, per service). Use 0 for no deadline, or 1–86400 whole seconds. A project override is stored as a decimal string in the node's config. Selecting Default removes the override on save. Changes apply to the next run. For example, to disable the default time limit for Strata on this computer, put `{"timeoutSeconds": 0}` in `<agents>/strata.json` and restart Relay.
 
 **Stop run** cancels the current run. No timeout removes Relay's selected deadline. External tool limits and individual health and MOSS status request timeouts still apply.
 
@@ -66,7 +66,7 @@ The audio-cli driver takes a local file via Audio. See whisper.json for the scri
 Use **Manage nodes → MCP trust → Review → Trust and remember**. To undo, select **Revoke**. See [the trust guide](../README.md#remembering-mcp-trust). No source edits or restart are needed with the manager.
 
 For manual setup, Relay reads `trustedMcpServers` only from the local Codex override in
-`agents/local/codex.json`. To add a bridge, inspect its launch settings with
+`<agents>/codex.json`. To add a bridge, inspect its launch settings with
 `codex mcp get NAME --json`, review the executable and arguments, then merge
 an entry like this into your existing local file and restart Relay.
 
