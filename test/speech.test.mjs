@@ -1,3 +1,4 @@
+import {paths} from '../paths.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateProject, executeWorkflow, readWave} from '../runners.mjs';
@@ -28,7 +29,7 @@ test('Piper produces playable local speech',{skip:!agent || !existsSync(agent.vo
 
 const phonon = definitions.get('phonon');
 test('Phonon uses named voices and produces offline WAV audio', {
-  skip: !existsSync('.relay/phonon/hf/hub/models--gradium--phonon-31m-en')
+  skip: !existsSync(join(paths.runtimes,'phonon/hf/hub/models--gradium--phonon-31m-en'))
 }, async t=>{
   const root=await mkdtemp(join(tmpdir(),'relay-phonon-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

@@ -1,3 +1,4 @@
+import {paths} from './paths.mjs';
 import {enginesDir,localEngines,modelConfig,validateEngine,validKey} from './engines.mjs';
 import {mkdirSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
@@ -7,7 +8,7 @@ import { delimiter, dirname, extname, isAbsolute, join, resolve } from 'node:pat
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types, registerAgents } from './src/workflow.js';
 
-// Only load definitions installed alongside Relay. The working directory and
+// Load bundled and user-installed definitions. The working directory and
 // project JSON can supply node settings, never executable definitions.
 const bundled = fileURLToPath(new URL('./agents/', import.meta.url));
 export const pathEnv = { ...process.env, PATH: [process.env.PATH, join(homedir(), '.local/bin')].filter(Boolean).join(delimiter) };
@@ -52,7 +53,8 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
   if (!nonempty(name) || name.length > 100 || !nonempty(description) || !nonempty(help) ||
       typeof detail !== 'string' || typeof model !== 'string' || typeof enabled !== 'boolean') throw new Error('Invalid agent metadata.');
   const directory = (id === 'ideogram' && process.env.RELAY_IDEOGRAM_DIR) || config.directory || '.';
-  const dir = resolve(dirname(source), expand(directory, dirname(source)));
+  const runtime = join(paths.runtimes, id);
+  const dir = directory === '{runtime}' ? runtime : resolve(dirname(source), expand(directory, dirname(source)));
   const { timeoutSeconds = 600, startupTimeoutSeconds = 180 } = config;
   for (const [key, value] of Object.entries({ timeoutSeconds, startupTimeoutSeconds })) {
     if (!Number.isInteger(value) || value < 0 || value > 86400) throw new Error('Invalid ' + key + '.');
@@ -71,7 +73,7 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
   }
   const missing = [];
   function command(path) {
-    const expanded = expand(path, dir);
+    const expanded = path === '{python}' ? join(runtime, paths.python) : expand(path, dir);
     const requested = /[\\/]/.test(expanded) ? resolve(dir, expanded) : expanded;
     const found = executable(requested);
     if (!found) missing.push(requested);
@@ -216,7 +218,7 @@ export function loadAgents(base, local, pending) {
         agent.trustedMcpServers=trusted;
         meta.trustedMcpNames=Object.keys(trusted);
       }
-      meta.source = source === standard ? 'agents/' + file : process.env.RELAY_LOCAL_AGENTS_DIR ? source : 'agents/local/' + file;
+      meta.source = source === standard ? 'agents/' + file : source;
       definitions.set(id, agent);
       catalog.push(meta);
     } catch (error) {
@@ -226,7 +228,7 @@ export function loadAgents(base, local, pending) {
         try {
           const { agent, meta } = prepare(id, { ...modelConfig(id,defaults,standard,getEngine), enabled: false }, standard);
           definitions.set(id, agent);
-          catalog.push({ ...meta, source: 'agents/local/' + file, problem: 'Invalid local configuration.' });
+          catalog.push({ ...meta, source: override, problem: 'Invalid local configuration.' });
         } catch { /* The bundled definition is also invalid. */ }
       }
     }
@@ -234,7 +236,7 @@ export function loadAgents(base, local, pending) {
   return { definitions, catalog, errors };
 }
 
-const localDir=process.env.RELAY_LOCAL_AGENTS_DIR || join(bundled,'local');
+const localDir=paths.agents;
 export const { definitions, catalog, errors } = loadAgents(bundled,localDir);
 registerAgents(catalog);
 for (const issue of errors) console.warn('Relay agent configuration:', issue);

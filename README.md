@@ -44,7 +44,7 @@ Optional commands include `npm test` for the test suite, `npm run agents` to che
 
 Omit `modelFlag` if unsupported. Relay appends that flag and a model name only when a model is selected. Use `-m` or `--model`. Do not also put `{model}` in the argument array when using this flag.
 
-4. In Settings, choose a **Preferred setup agent** and click **Save preference**. This optional selection is stored under `agents/local/settings/setup.json` or under your configured local agent directory. Change it or select None to clear it. It is reserved for the proposed setup workflows and has no effect on existing workflows, permissions or MCP trust.
+4. In Settings, choose a **Preferred setup agent** and click **Save preference**. This optional selection is stored under `<agents>/settings/setup.json` in the [user configuration directory](CONFIGURATION.md). Change it or select None to clear it. It is reserved for the proposed setup workflows and has no effect on existing workflows, permissions or MCP trust.
 
 Codex uses the native adapter. [Claude Code](https://code.claude.com/docs/en/cli-reference) and [Gemini CLI](https://geminicli.com/docs/cli/cli-reference/) use plain text CLI presets. They use their own account, permissions and tools. These presets do not support native session resume, incremental output or Relay's Codex-specific MCP trust. Use a directly executable program. Windows shell wrappers such as .cmd are not supported by this discovery pass.
 
@@ -79,21 +79,23 @@ The library shows a category only when at least one enabled node matches the sea
 
 ### Where JSON belongs
 
+Run `node paths.mjs` to print the actual directories for `<agents>`, `<engines>` and `<runtimes>`. See the [configuration standard and migration guide](CONFIGURATION.md) for Windows, macOS and Linux. Older installations must migrate their overrides or set the directory variables before starting this version.
+
 | File | Purpose |
 | --- | --- |
 | `engines/<id>.json` | Shared local language server launch template |
-| `engines/local/<id>.json` | This machine's engine or override, optionally relocated via `RELAY_LOCAL_ENGINES_DIR` |
+| `<engines>/<id>.json` | This machine's engine or override, optionally relocated via `RELAY_LOCAL_ENGINES_DIR` |
 | `agents/<id>.json` | Bundled node definition |
-| `agents/local/<id>.json` | This machine's node or override, optionally relocated via `RELAY_LOCAL_AGENTS_DIR` |
+| `<agents>/<id>.json` | This machine's node or override, optionally relocated via `RELAY_LOCAL_AGENTS_DIR` |
 | `agents/services/<id>.json` | Helper servers used by Pi or MOSS |
-| `agents/local/services/<id>.json` | Local helper override, also available to bundled agents |
+| `<agents>/services/<id>.json` | Local helper override, also available to bundled agents |
 | `*.relay.json` or `relay.project.json` | Graph, node settings, groups, connections and project inputs |
 
-Use lowercase IDs beginning with a letter, followed by letters, digits, underscores or hyphens, up to 64 characters. Use standard JSON with double quotes and no comments. Local files override matching top-level keys. A nested object or array replaces the whole original value. To change only the llama.cpp executable on Windows, for example, put `{"command":"C:/AI/llama.cpp/llama-server.exe"}` in `engines/local/llamacpp.json`. On macOS or Linux use the actual executable path or a command available on PATH. The manager edits the merged JSON and saves differences locally. After manual edits run `npm run agents`, restart Relay and reload the browser.
+Use lowercase IDs beginning with a letter, followed by letters, digits, underscores or hyphens, up to 64 characters. Use standard JSON with double quotes and no comments. Local files override matching top-level keys. A nested object or array replaces the whole original value. To change only the llama.cpp executable on Windows, for example, put `{"command":"C:/AI/llama.cpp/llama-server.exe"}` in `<engines>/llamacpp.json`. On macOS or Linux use the actual executable path or a command available on PATH. The manager edits the merged JSON and saves differences locally. After manual edits run `npm run agents`, restart Relay and reload the browser.
 
 ### Example using llama.cpp
 
-The included [llamacpp engine](engines/llamacpp.json) defines the launch arguments. Add a file named `agents/local/my-model.json` using real paths and a unique model alias.
+The included [llamacpp engine](engines/llamacpp.json) defines the launch arguments. Add a file named `<agents>/my-model.json` using real paths and a unique model alias.
 
 ```json
 {
@@ -114,7 +116,7 @@ The example starts on CPU. Increase `gpuLayers` according to the installed runti
 
 ### Defining another engine
 
-For an already running local server, save this as `engines/local/my-server.json`.
+For an already running local server, save this as `<engines>/my-server.json`.
 
 ```json
 {
@@ -264,12 +266,13 @@ Open **Whisper transcription** and choose your own sample. Audio recordings are 
 This local setup uses faster-whisper with multilingual Small and CPU INT8. It releases memory when each transcription exits. No server, API key or separate FFmpeg executable is needed. The default timeout is disabled. Install on another Linux machine with uv and Python 3.12 using the following commands. Only setup requires downloading the packages and model.
 
 ```sh
-uv venv --python 3.12 ~/.local/share/relay-whisper/venv
-uv pip install --python ~/.local/share/relay-whisper/venv/bin/python faster-whisper==1.2.1 av==16.1.0
-~/.local/share/relay-whisper/venv/bin/python -c "from faster_whisper import WhisperModel; WhisperModel('small',device='cpu',compute_type='int8')"
+runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/whisper"
+uv venv --python 3.12 "$runtime"
+uv pip install --python "$runtime"/bin/python faster-whisper==1.2.1 av==16.1.0
+"$runtime"/bin/python -c "from faster_whisper import WhisperModel; WhisperModel('small',device='cpu',compute_type='int8')"
 ```
 
-Restart Relay after installation. To use different cached weights, override the model in agents/local/whisper.json. The source archive excludes the Python environment and weights.
+Restart Relay after installation. To use different cached weights, override the model in `<agents>/whisper.json`. The source archive excludes the Python environment and weights.
 
 ## Microphone
 
@@ -291,13 +294,14 @@ Conversations stay in this browser by project filename. Clear removes the curren
 
 The voice chat demo uses **Audio models → Phonon** for local English speech. Connect Strata to both Chat Output and Phonon, then wire Phonon to **Outputs → Play Audio**. Choose a voice in the Inspector. Everly is the default. The CPU process exits after generating each WAV. The latest WAV replaces the previous one for this workflow and node.
 
-To install Phonon on another machine, run these commands from the project directory and restart Relay. This caches the English model and all five voices for offline use.
+To install Phonon on another Linux machine, run these commands from the project directory and restart Relay. This caches the English model and all five voices for offline use.
 
 ```sh
-python3 -m venv .relay/phonon
-.relay/phonon/bin/pip install ptts==0.10.0
+runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/phonon"
+python3 -m venv "$runtime"
+"$runtime"/bin/pip install ptts==0.10.0
 for voice in Everly Easton Harper Hadley Micah; do
-  HF_HOME="$PWD/.relay/phonon/hf" .relay/phonon/bin/ptts --lang en --voice "$voice" "Hello." -o .relay/phonon/sample.wav
+  HF_HOME="$runtime/hf" "$runtime"/bin/ptts --lang en --voice "$voice" "Hello." -o "$runtime"/sample.wav
 done
 ```
 
@@ -306,9 +310,10 @@ For Spanish, replace Phonon with **Piper TTS**. Choose English (Lessac) or Spani
 Each Piper node replaces one WAV under `.relay/recordings` per workflow name. Use Save result to keep a separate copy. Piper exits after each reply. For a fresh installation on Linux, run these commands from the Relay folder and restart Relay.
 
 ```sh
-python3 -m venv .relay/piper
-.relay/piper/bin/pip install piper-tts==1.9.2
-.relay/piper/bin/python -m piper.download_voices --data-dir .relay/piper en_US-lessac-medium es_ES-davefx-medium
+runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/piper"
+python3 -m venv "$runtime"
+"$runtime"/bin/pip install piper-tts==1.9.2
+"$runtime"/bin/python -m piper.download_voices --data-dir "$runtime" en_US-lessac-medium es_ES-davefx-medium
 ```
 
 ### Streaming and agent sessions
