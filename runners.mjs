@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { supportsChoices, variables } from './src/workflow.js';
+import { openingWorkflow, supportsChoices, variables } from './src/workflow.js';
 import { homedir } from 'node:os';
 import { join, relative, resolve, isAbsolute, dirname, extname, basename } from 'node:path';
 import { realpath, stat, readdir, readFile, copyFile, link, rm, writeFile, mkdir } from 'node:fs/promises';
@@ -715,7 +715,7 @@ async function evaluate(node, input, root, services, chat, workflow) {
     }
     case 'bash': return runBash(node.config,asText(input.stdin),root,services.signal);
     case 'chat': {
-      const message = asText(input.external ?? chat.message).trim();
+      const message = asText(input.runMessage ?? input.external ?? chat.message).trim();
       if (!message) throw new Error('Send a message in Chat or connect external text.');
       const paths = chat.attachments ?? (chat.attachment ? [{kind:'file',path:chat.attachment}] : []);
       if (!Array.isArray(paths)) throw new Error('Invalid chat attachments.');
@@ -776,6 +776,7 @@ async function evaluate(node, input, root, services, chat, workflow) {
 }
 
 export async function executeWorkflow(project, root, groupId = null, previous = {}, signal = new AbortController().signal, onProgress, chat = {}) {
+  if (groupId === null) project = openingWorkflow(project);
   if (!project.nodes.length) throw new Error('Add a node before running the workflow.');
   const group = project.groups?.find(item => item.id === groupId);
   if (groupId !== null && !group) throw new Error('Unknown sub-workflow.');

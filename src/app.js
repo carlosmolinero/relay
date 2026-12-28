@@ -1,6 +1,6 @@
 import {installManager} from './manager.js';
 import {formatReply} from './chat-format.js';
-import { libraryCategories, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, connectionError, isTextPair, evaluateText, groupPlan } from './workflow.js';
+import { transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, connectionError, isTextPair, evaluateText, groupPlan } from './workflow.js';
 
 const glyphs = {
   chat: '<path d="M4 4h16v13H9l-5 4Z M8 9h8m-8 4h5"/>',
@@ -258,6 +258,7 @@ function renderLibrary() {
 
 function portY(node, side, port) {
   if (node.missingInputs && side==='input') return 84+node.missingInputs.indexOf(port)*22;
+  if (port==='runMessage') return 123;
   if (node.type==='bash') return 102;
   if (side==='input' && supportsChoices(node.type)) return {prompt:94,context:116,system:138,writeFolder:160}[port];
   if (['external','question','message','system'].includes(port)) return port === 'system' ? 125 : 99;
@@ -275,7 +276,7 @@ function renderPort(node, side, port) {
   const branch = node.type === 'branch' && side === 'output';
   const loop = node.type === 'foreach' && side === 'output';
   const label = node.type==='bash' ? (side==='input'?'stdin':'stdout') : loop ? loopPorts(node)[Number(port)] || '…' : branch ? node.config.responses[Number(port)].trim() || '…' : portLabel(port);
-  const labeled = (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isTextPair(node) && side === 'input') || port === 'writeFolder';
+  const labeled = (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isTextPair(node) && side === 'input') || port === 'writeFolder';
   return '<button type="button" class="port ' + side + (labeled ? ' labeled' : '') + (connected ? ' connected' : '') + '" data-port="' + port + '" ' +
     'style="--port-y:' + (portY(node, side, port) - 9) + 'px" aria-label="' + escape(node.name + ' ' + label + ' ' + side) +
     '"><span class="port-label">' + escape(label) + '</span></button>';
@@ -1034,6 +1035,7 @@ function renderSettings(node) {
     case 'bash': return field('Bash script','script',config.script,{rows:9,code:true,max:32768}) +
       '<p class="detail-help">For example, <code>tr a-z A-Z</code> converts the incoming text to uppercase. Use <code>input=$(cat)</code> to read it into a variable.</p>';
     case 'memory': return field('Previous messages (0–100)', 'limit', config.limit);
+    case 'chat': return config.runMessage ? field('Legacy opening message','runMessage',config.runMessage,{rows:3}) : '';
     case 'ask': return field('Question','question',config.question,{rows:3});
     case 'foreach':
       return field('Array path', 'arrayPath', config.arrayPath, {placeholder:'Auto · e.g. data.files'}) +
@@ -2021,6 +2023,7 @@ function projectError(message = '') {
   $('project-error').textContent = message;
 }
 
+let pendingImport;
 async function showProjects() {
   if (capture) return showToast('Stop recording before opening another project.');
   if (running || projectBusy) return;
@@ -2028,7 +2031,8 @@ async function showProjects() {
   $('projects-heading').textContent = 'Projects';
   $('project-browser').hidden = false;
   $('create-project').hidden = true;
-  $('save-now').disabled = $('save-as').disabled = !project;
+  pendingImport = undefined;
+  $('export-workflow').disabled = $('save-now').disabled = $('save-as').disabled = !project;
   if (!projectsDialog.open) projectsDialog.showModal();
   const list = $('project-list');
   list.textContent = 'Loading projects…';
@@ -2090,7 +2094,8 @@ async function projectAction(action, file) {
     } else {
       const name = $('project-name').value.trim();
       if (!name) throw new Error('Enter a project name.');
-      const graph = action === 'copy' ? snapshot() : { description: '', nodes: [], edges: [], groups: [] };
+      if (action === 'import' && !pendingImport) throw Error('Select a workflow file first.');
+      const graph = action === 'import' ? pendingImport : action === 'copy' ? snapshot() : { description: '', nodes: [], edges: [], groups: [] };
       const created = await api('projects', 'POST', { ...graph, name });
       file = created.file;
     }
@@ -2103,6 +2108,49 @@ async function projectAction(action, file) {
   }
 }
 
+$('export-workflow').onclick = () => {
+  if (!project || running || projectBusy) return;
+  projectError();
+  try {
+    const graph=transferGraph(snapshot(),$('clear-paths').checked);
+    const blob=new Blob([JSON.stringify(graph)+'\n'],{type:'application/json'});
+    if (blob.size>2*1024*1024) throw Error('Workflow exceeds the 2 MB import limit.');
+    const url=URL.createObjectURL(blob);
+    const link=document.createElement('a');
+    link.href=url;
+    link.download=importName(graph.name,[])+'.relay.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  } catch(error) { projectError(error.message); }
+};
+$('import-workflow').onclick = () => $('workflow-file').click();
+$('workflow-file').onchange = async event => {
+  const file=event.target.files[0];
+  event.target.value='';
+  if (!file || projectBusy || running) return;
+  projectBusy=true;
+  $('project-browser').inert=$('close-projects').disabled=true;
+  projectError();
+  try {
+    if (file.size>2*1024*1024) throw Error('Workflow exceeds the 2 MB limit.');
+    const graph=transferGraph(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    const {projects}=await api('projects');
+    const name=importName(graph.name,projects);
+    pendingImport=graph;
+    showProjectForm(false);
+    $('create-project').dataset.mode='import';
+    $('projects-heading').textContent='Import workflow';
+    $('create-submit').textContent='Import as new project';
+    $('project-note').textContent=graph.nodes.length+' nodes · '+graph.edges.length+' connections. Review paths, scripts and permissions before running. Importing does not run this workflow.';
+    $('project-name').value=name;
+    $('project-name').select();
+  } catch(error) {
+    projectError(error instanceof SyntaxError ? 'Invalid JSON. Choose a Relay workflow file.' : error.message);
+  } finally {
+    projectBusy=false;
+    $('project-browser').inert=$('close-projects').disabled=false;
+  }
+};
 $('projects-button').onclick = showProjects;
 $('close-projects').onclick = () => projectsDialog.close();
 projectsDialog.oncancel = event => { if (projectBusy) event.preventDefault(); };
@@ -2667,7 +2715,11 @@ async function runWorkflow(group, mic, turn) {
     const invalid = $('form-fields').querySelector(':invalid');
     if (invalid) { invalid.reportValidity(); return; }
   }
-  const data = turn ? chatWorkflow(snapshot(),chatInput().id) : mic ? microphoneWorkflow(snapshot(),mic.id) : snapshot();
+  if (!group && !mic && !turn) {
+    const message = chatInput()?.config.runMessage?.trim();
+    if (message && !project.edges.some(e=>e.target===chatInput().id && e.input==='runMessage')) turn = {message};
+  }
+  const data = turn ? chatWorkflow(snapshot(),chatInput().id) : mic ? microphoneWorkflow(snapshot(),mic.id) : group ? snapshot() : openingWorkflow(snapshot());
   const scope = data.nodes.filter(n => !group || group.nodeIds.includes(n.id));
   const conversational = scope.some(n => ['chat','ask','reply'].includes(n.type));
   if (!turn && scope.some(n => n.type === 'chat' && !data.edges.some(e=>e.target===n.id))) {
