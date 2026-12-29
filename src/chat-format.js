@@ -51,3 +51,36 @@ export function formatReply(text) {
   try { return md.render(text); }
   catch { return md.utils.escapeHtml(String(text)); }
 }
+
+// Extract text from tokens only. Never render HTML from the speech parser.
+const plain = new MarkdownIt({html:true}).disable('html_block');
+
+export function cleanMarkdown(source) {
+  function inline(tokens) {
+    return tokens.map(token=>{
+      switch (token.type) {
+        case 'text': case 'code_inline': return token.content;
+        case 'image': return inline(token.children || []);
+        case 'softbreak': case 'hardbreak': return '\n';
+        case 'html_inline': return /^<\/?(?:br|p|div|li|hr)\b/i.test(token.content) ? '\n' : '';
+        default: return '';
+      }
+    }).join('');
+  }
+  const lines=[];
+  let row;
+  for (const token of plain.parse(source,{})) {
+    if (token.type==='tr_open') row=[];
+    if (token.type==='tr_close') {
+      lines.push(row.join(', '));
+      row=undefined;
+    }
+    if (token.type==='inline') {
+      const text=inline(token.children).trim();
+      if (row) row.push(text);
+      else if (text) lines.push(text);
+    }
+    if (token.type==='code_block' || token.type==='fence') lines.push(token.content.trimEnd());
+  }
+  return lines.join('\n').trim();
+}

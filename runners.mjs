@@ -1,5 +1,6 @@
 import {localBridge,matchesBridge} from './mcp-trust.mjs';
 import {validKey} from './engines.mjs';
+import {cleanMarkdown} from './src/chat-format.js';
 import {sentenceQueue} from './speech.mjs';
 import {sessionFor,piChat,codexChat} from './sessions.mjs';
 import {createInterface} from 'node:readline';
@@ -61,7 +62,7 @@ export function validateProject(project) {
     const config = {};
     for (const [key, fallback] of Object.entries(types[node.type].defaults)) {
       const value = node.config[key] ?? fallback;
-      if (key === 'reuseSession' || key === 'sharedPiMemory') config[key] = value === true;
+      if (['reuseSession','sharedPiMemory','internetAccess','browserAutomation'].includes(key)) config[key] = value === true;
       else if (key === 'fields') config.fields = Array.isArray(value) && !value.length ? [] : responseList(value);
       else if (key === 'responses') config.responses = responseList(value);
       else if (key === 'timeoutSeconds' || key === 'startupTimeoutSeconds') {
@@ -79,6 +80,7 @@ export function validateProject(project) {
         }
       } else {
         if (typeof value !== 'string' || value.length > maxText) throw new Error('Invalid node setting.');
+        if (key === 'webSearch' && !['disabled','cached','live'].includes(value)) throw Error('Invalid Codex web search mode.');
         if (key === 'outputType' && !['text', 'json', 'file', 'image'].includes(value)) throw new Error('Invalid Codex output type.');
         config[key] = value;
       }
@@ -246,11 +248,21 @@ function withContext(prompt, context) {
 
 // Check Codex's effective server definition in the selected workspace before
 // applying an approval override. Never grant blanket approvals to RPC requests.
-export async function mcpOverrides(agent,cwd,signal) {
+export async function mcpOverrides(agent,cwd,signal,browserAutomation=false) {
   const options=[];
+  const browsers=agent.browserServers || [];
+  if (browserAutomation && !browsers.length)
+    throw Error('Browser automation requires a trusted browser MCP. Review Manage Nodes → MCP trust or turn it off.');
   for (const [name,expected] of Object.entries(agent.trustedMcpServers ?? {})) {
     const raw=await runProcess(agent.command,['mcp','get',name,'--json'],{cwd,signal,timeout:10000});
     const {enabled,transport:t}=JSON.parse(raw);
+    if (browsers.includes(name)) {
+      if (!browserAutomation) {
+        options.push('-c','mcp_servers.'+name+'.enabled=false');
+        continue;
+      }
+      if (!enabled) throw Error('Browser MCP '+name+' is disabled in Codex.');
+    }
     if (!enabled) continue;
     if (!matchesBridge(localBridge({enabled,transport:t}),expected)) {
       throw new Error('The MCP launch settings for '+name+' changed. Review or revoke it in Node Manager → MCP trust.');
@@ -277,8 +289,20 @@ async function runCodex(agent, config, input, root, services) {
     if (contextFolder && contextFolder !== cwd) prompt += '\n\nReference folder: ' + contextFolder;
     prompt += '\n\nWritable working folder: ' + cwd + '\nSave any requested output files here.';
   }
-  const overrides=await mcpOverrides(agent,cwd,services.signal);
-  const args = ['exec', ...overrides, '--skip-git-repo-check', '--sandbox', sandbox, '--color', 'never'];
+  const overrides=await mcpOverrides(agent,cwd,services.signal,config.browserAutomation);
+  overrides.push('-c','web_search='+JSON.stringify(config.webSearch ?? 'cached'));
+  // A named profile can enable networking without granting workspace writes.
+  // Codex rejects combining a named profile with an explicit sandbox mode.
+  const networkRead=sandbox==='read-only' && config.internetAccess;
+  if (networkRead) {
+    const key='relay_'+crypto.randomUUID().replaceAll('-','');
+    overrides.push('-c','default_permissions='+JSON.stringify(key),
+      '-c','permissions.'+key+'.extends=":read-only"',
+      '-c','permissions.'+key+'.network.enabled=true');
+  } else if (sandbox==='workspace-write') {
+    overrides.push('-c','sandbox_workspace_write.network_access='+String(config.internetAccess===true));
+  }
+  const args = ['exec', ...overrides, '--skip-git-repo-check', ...(networkRead?[]:['--sandbox', sandbox]), '--color', 'never'];
   if (input.system && !input.session) args.push('-c','developer_instructions='+JSON.stringify(input.system));
   const model = config.model.trim() || agent.model;
   if (model) args.push('--model=' + model);
@@ -291,7 +315,7 @@ async function runCodex(agent, config, input, root, services) {
       ' On success reply ONLY with its absolute path on one line, without Markdown. On failure describe the error.';
   }
   const native = input.session && (()=>codexChat(agent.command,{
-    cwd,sandbox,model,prompt,overrides,system:input.system,signal:taskSignal(services.signal,agent.timeout),
+    cwd,sandbox:networkRead?undefined:sandbox,model,prompt,overrides,system:input.system,signal:taskSignal(services.signal,agent.timeout),
     session:input.session,notify:input.notify,
     schema:config.structured ? {type:'object',additionalProperties:false,required:['answer'],
       properties:{answer:{type:'string',enum:allowedResponses(config)}}} : undefined
@@ -664,7 +688,9 @@ async function evaluate(node, input, root, services, chat, workflow) {
     if (input.conversation && (profile.driver==='codex' || (profile.driver==='strata' && node.config.mode==='pi'))) {
       input.session = node.config.reuseSession ? await sessionFor(root,input.conversation,[
         node.id,node.type,profile.driver,node.config.launcher,node.config.model || profile.model,
-        input.context?.kind==='folder' ? input.context.path : '',input.writeFolder?.path,node.config.sandbox,input.system
+        input.context?.kind==='folder' ? input.context.path : '',input.writeFolder?.path,node.config.sandbox,input.system,
+        ...(profile.driver==='codex' && (node.config.internetAccess || node.config.browserAutomation || node.config.webSearch!=='cached')
+          ? [node.config.webSearch,node.config.internetAccess,node.config.browserAutomation,profile.browserServers] : [])
       ]) : {ephemeral:true};
       if (input.session.id) input.history = undefined;
     }
@@ -744,6 +770,7 @@ async function evaluate(node, input, root, services, chat, workflow) {
       return input.value;
     case 'text':
     case 'combine':
+    case 'cleanMarkdown':
     case 'join': return evaluateText(node, input);
     case 'microphone': {
       if (!node.config.path) throw new Error('Record audio and press Stop before running Whisper.');
@@ -829,7 +856,10 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
     const eligible = n=>n && visible(n.id) && !owners.has(n.id) && pending.some(p=>p.id===n.id) &&
       !(project.groups ?? []).some(g=>g.nodeIds.includes(n.id));
     const targets=id=>project.edges.filter(e=>e.source===id).map(e=>nodesById.get(e.target)).filter(eligible);
-    const voice=targets(source).find(n=>n.type==='phonon' && targets(n.id).some(p=>p.type==='playback'));
+    const playable=n=>n.type==='phonon' && targets(n.id).some(p=>p.type==='playback');
+    const next=targets(source);
+    const cleaner=next.find(n=>n.type==='cleanMarkdown' && targets(n.id).some(playable));
+    const voice=targets(cleaner?.id ?? source).find(playable);
     const agent=voice && definitions.get(voice.type);
     if (!agent?.enabled || types[voice.type].problem) return;
     const player=targets(voice.id).find(p=>p.type==='playback');
@@ -837,7 +867,8 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
     const options={...agent,timeout:seconds==null || seconds==='' ? agent.timeout : Number(seconds)*1000};
     const queue=sentenceQueue(
       prompt=>runSpeech(options,voice.config,{prompt,chunk:true},root,services,voice,project.name),
-      audio=>chat.audio({player:player.id,audio})
+      audio=>chat.audio({player:player.id,audio}),
+      cleaner ? cleanMarkdown : undefined
     );
     speechQueues.set(voice.id,queue);
     return queue;

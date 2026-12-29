@@ -20,6 +20,16 @@ echo '${JSON.stringify({enabled:true,transport:{type:'stdio',...bridge,...transp
   const options=()=>mcpOverrides(loadAgents(root,local).definitions.get('codex'),root,t.signal);
   assert.deepEqual(await options(),[]);
   await writeFile(join(local,'codex.json'),JSON.stringify({trustedMcpServers:{mine:bridge}}));
+  const plain=loadAgents(root,local).definitions.get('codex');
+  await assert.rejects(mcpOverrides(plain,root,t.signal,true),/trusted browser MCP/);
+  await writeFile(join(local,'codex.json'),JSON.stringify({browserMcpServer:'mine',trustedMcpServers:{mine:bridge}}));
+  const browser=loadAgents(root,local).definitions.get('codex');
+  assert.deepEqual(await mcpOverrides(browser,root,t.signal),['-c','mcp_servers.mine.enabled=false']);
+  assert.ok((await mcpOverrides(browser,root,t.signal,true)).includes('mcp_servers.mine.default_tools_approval_mode="approve"'));
+  await mock({args:['changed']});
+  await assert.rejects(mcpOverrides(browser,root,t.signal,true),/launch settings/);
+  await mock({});
+  await writeFile(join(local,'codex.json'),JSON.stringify({trustedMcpServers:{mine:bridge}}));
   const result=await options();
   assert.ok(result.includes('mcp_servers.mine.default_tools_approval_mode="approve"'));
   assert.ok(!result.join(' ').includes('download'));

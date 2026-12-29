@@ -1,7 +1,27 @@
 // Phonon emits PCM WAVs. Keep a single ordered synthesis queue per output.
-export function sentenceQueue(synthesize, emit) {
+export function sentenceQueue(synthesize, emit, clean) {
   let buffer='', full='', work=Promise.resolve(), failure, size=44;
   const parts=[];
+  let spoken='';
+  // Parse the accumulated source at sentence boundaries so markdown syntax
+  // split across deltas remains intact. Finish receives the node's plain text.
+  function streamClean(delta) {
+    if (full.length>16384 || !/[.?!…]\s|\n/u.test(full.slice(-delta.length-1))) return;
+    const text=clean(full);
+    if (!text.startsWith(spoken)) return;
+    const rest=text.slice(spoken.length);
+    const boundary=/[.!?…]+["'”’)]*(?=\s|$)|\n+/gu;
+    let match, start=0;
+    while ((match=boundary.exec(rest))) {
+      const end=boundary.lastIndex;
+      const sentence=rest.slice(start,end);
+      // Wait for closing markup before speaking a partial label or emphasis.
+      if (/[\[<`*]|__/.test(sentence)) break;
+      enqueue(sentence);
+      start=end;
+    }
+    spoken+=rest.slice(0,start);
+  }
   function enqueue(text) {
     if (!text.trim()) return;
     work=work.then(async()=>{
@@ -19,6 +39,7 @@ export function sentenceQueue(synthesize, emit) {
   return {
     add(delta) {
       full+=delta;
+      if (clean) return streamClean(delta);
       buffer+=delta;
       let boundary;
       while ((boundary=buffer.match(/[.!?…]+["'”’)]*(?=\s)|\n+/u))) {
@@ -32,7 +53,8 @@ export function sentenceQueue(synthesize, emit) {
       if (!full) return null;
       const final=text.trim();
       // Agent tool turns can have separate preliminary and final messages.
-      if (!full.trimEnd().endsWith(final)) enqueue(final);
+      if (clean) enqueue(final.startsWith(spoken) ? final.slice(spoken.length) : final);
+      else if (!full.trimEnd().endsWith(final)) enqueue(final);
       else enqueue(buffer);
       await work;
       if (failure) throw failure;

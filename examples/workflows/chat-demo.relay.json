@@ -72,11 +72,20 @@
       }
     },
     {
+      "id": "clean-markdown",
+      "type": "cleanMarkdown",
+      "name": "",
+      "isInput": false,
+      "x": 1015,
+      "y": 175,
+      "config": {}
+    },
+    {
       "id": "phonon",
       "type": "phonon",
       "name": "",
       "isInput": false,
-      "x": 1015,
+      "x": 1305,
       "y": 175,
       "config": {
         "model": ""
@@ -87,7 +96,7 @@
       "type": "playback",
       "name": "",
       "isInput": false,
-      "x": 1260,
+      "x": 1550,
       "y": 175,
       "config": {}
     }
@@ -124,8 +133,14 @@
       "input": "system"
     },
     {
-      "id": "to-phonon",
+      "id": "to-clean-markdown",
       "source": "strata",
+      "target": "clean-markdown",
+      "input": "value"
+    },
+    {
+      "id": "to-phonon",
+      "source": "clean-markdown",
       "target": "phonon",
       "input": "prompt"
     },
