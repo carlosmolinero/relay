@@ -1,3 +1,5 @@
+import {cleanMarkdown} from './chat-format.js';
+
 const gates = {
   and: 'True when both inputs are true.',
   or: 'True when either or both inputs are true.',
@@ -84,6 +86,12 @@ export const types = {
     help: 'Connect text containing $input to Template. Connect the text to insert to Replacement. The result updates as you type.',
     defaults: {},
   },
+  cleanMarkdown: {
+    name: 'Clean Markdown', group: 'Inputs', icon: 'paragraphs', color: 'violet',
+    description: 'Turn formatted Markdown into plain text.',
+    help: 'Connect an agent reply to Value and send the cleaned text to a speech model. Keep Chat Output connected directly to the agent for rich formatting.',
+    defaults: {},
+  },
   join: {
     name: 'Join text', group: 'Inputs', icon: 'paragraphs', color: 'violet',
     description: 'Append a new paragraph.',
@@ -142,7 +150,7 @@ export function registerAgents(catalog) {
     if (['strata','codex'].includes(agent.driver)) defaults.reuseSession = false;
     defaults.timeoutSeconds = '';
     if (['moss', 'strata'].includes(agent.driver)) defaults.startupTimeoutSeconds = '';
-    if (agent.driver === 'codex') Object.assign(defaults, { sandbox: 'read-only', outputType: 'text' });
+    if (agent.driver === 'codex') Object.assign(defaults, { sandbox: 'read-only', outputType: 'text', webSearch: 'cached', internetAccess: false, browserAutomation: false });
     if (agent.driver === 'strata') Object.assign(defaults, { launcher: agent.launcher, mode: agent.mode, sharedPiMemory:false });
     types[agent.id] = {
       ...agent, defaults, group: agentCategory(agent),
@@ -176,6 +184,7 @@ export function inputs(node) {
     case 'collect': return ['value', 'onlyIf'];
     case 'foreach':
     case 'branch':
+    case 'cleanMarkdown':
     case 'preview': return ['value'];
     case 'codex': return ['prompt', 'context', 'system', 'writeFolder'];
     case 'text-cli':
@@ -209,14 +218,14 @@ export function hasOutput(node) {
   return !['preview','reply','playback'].includes(node.type);
 }
 
-export function isTextPair(node) {
-  return node.type === 'combine' || node.type === 'join';
+export function isComputedText(node) {
+  return node.type === 'cleanMarkdown' || node.type === 'combine' || node.type === 'join';
 }
 
 export function nodeWidth(node) {
   if (node.type === 'memory') return 210;
   if (node.type === 'playback') return 310;
-  if (node.type === 'foreach' || node.type === 'branch' || isTextPair(node)) return 248;
+  if (node.type === 'foreach' || node.type === 'branch' || isComputedText(node)) return 248;
   if (node.type === 'microphone' || node.type === 'text') return 230;
   if (node.type === 'preview') return 248;
   return 172;
@@ -236,7 +245,7 @@ export function nodeHeight(node) {
   if (node.type === 'file' || node.type === 'collect') return 144;
   if (node.type === 'foreach') return 76 + 28 * loopPorts(node).length;
   if (node.type === 'branch') return 76 + 28 * node.config.responses.length;
-  if (isTextPair(node)) return 252;
+  if (isComputedText(node)) return 252;
   if (node.type === 'text') return Math.max(176, 24 + inputs(node).length * 20);
   if (node.type === 'preview') return 306;
   return Math.max(94, 24 + inputs(node).length * 20);
@@ -273,7 +282,7 @@ export function groupPlan(project, group) {
   const nodes = new Map(project.nodes.map(node => [node.id, node]));
   for (const id of required) {
     const node = nodes.get(id);
-    if (!group.nodeIds.includes(id) && !isGate(node.type) && !isTextPair(node) && !['text', 'microphone', 'file', 'folder', 'foreach', 'branch'].includes(node.type)) {
+    if (!group.nodeIds.includes(id) && !isGate(node.type) && !isComputedText(node) && !['text', 'microphone', 'file', 'folder', 'foreach', 'branch'].includes(node.type)) {
       external.add(id);
       continue;
     }
@@ -398,6 +407,10 @@ export function joinText(input) {
 }
 
 export function evaluateText(node, input) {
+  if (node.type === 'cleanMarkdown') {
+    if (input.value === undefined) throw Error('Connect Markdown to Value.');
+    return cleanMarkdown(asText(input.value));
+  }
   if (node.type === 'join') return joinText(input);
   if (node.type === 'combine') return combineText(input);
   return renderText(node.config, input);

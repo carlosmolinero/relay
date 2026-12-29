@@ -217,6 +217,12 @@ export function loadAgents(base, local, pending) {
         }
         agent.trustedMcpServers=trusted;
         meta.trustedMcpNames=Object.keys(trusted);
+        const browser=localConfig.browserMcpServer;
+        if (browser!==undefined && (typeof browser!=='string' || !/^[a-zA-Z0-9_-]+$/.test(browser)))
+          throw Error('Expected a browser MCP server name.');
+        agent.browserServers=meta.trustedMcpNames.filter(name=>name===browser ||
+          /^(playwright|puppeteer|browser|chrome-devtools)(-mcp)?$/i.test(name));
+        meta.browserServers=agent.browserServers;
       }
       meta.source = source === standard ? 'agents/' + file : source;
       definitions.set(id, agent);

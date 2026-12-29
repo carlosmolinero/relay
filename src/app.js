@@ -1,6 +1,6 @@
 import {installManager} from './manager.js';
 import {formatReply} from './chat-format.js';
-import { transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, connectionError, isTextPair, evaluateText, groupPlan } from './workflow.js';
+import { transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, connectionError, isComputedText, evaluateText, groupPlan } from './workflow.js';
 
 const glyphs = {
   chat: '<path d="M4 4h16v13H9l-5 4Z M8 9h8m-8 4h5"/>',
@@ -266,7 +266,7 @@ function portY(node, side, port) {
   if (node.type === 'collect' && side === 'input') return port === 'value' ? 100 : 126;
   if (node.type === 'file' && side === 'input') return port === 'path' ? 100 : 126;
   if (['branch','foreach'].includes(node.type) && side === 'output') return 76 + 28 * Number(port);
-  if (isTextPair(node) && side === 'input') return port === inputs(node)[0] ? 82 : 108;
+  if (isComputedText(node) && side === 'input') return port === inputs(node)[0] ? 82 : 108;
   const ports = side === 'input' ? inputs(node) : ['result'];
   return nodeHeight(node) / 2 + (ports.indexOf(port) - (ports.length - 1) / 2) * 20;
 }
@@ -276,7 +276,7 @@ function renderPort(node, side, port) {
   const branch = node.type === 'branch' && side === 'output';
   const loop = node.type === 'foreach' && side === 'output';
   const label = node.type==='bash' ? (side==='input'?'stdin':'stdout') : loop ? loopPorts(node)[Number(port)] || '…' : branch ? node.config.responses[Number(port)].trim() || '…' : portLabel(port);
-  const labeled = (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isTextPair(node) && side === 'input') || port === 'writeFolder';
+  const labeled = (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isComputedText(node) && side === 'input') || port === 'writeFolder';
   return '<button type="button" class="port ' + side + (labeled ? ' labeled' : '') + (connected ? ' connected' : '') + '" data-port="' + port + '" ' +
     'style="--port-y:' + (portY(node, side, port) - 9) + 'px" aria-label="' + escape(node.name + ' ' + label + ' ' + side) +
     '"><span class="port-label">' + escape(label) + '</span></button>';
@@ -534,8 +534,8 @@ function nodeContent(node) {
       'title="Double-click to edit" placeholder="Double-click to write…">\n' + escape(node.config.text) + '</textarea>';
   }
   if (node.type === 'preview') return '<div class="node-preview" aria-live="polite"></div>';
-  if (isTextPair(node)) {
-    const label = node.type === 'join' ? 'Joined text' : 'Combined text';
+  if (isComputedText(node)) {
+    const label = node.type === 'cleanMarkdown' ? 'Plain text' : node.type === 'join' ? 'Joined text' : 'Combined text';
     return '<textarea class="combined-text" readonly aria-label="' + label + '"></textarea>';
   }
   const summary = escape(displaySummary(node));
@@ -604,7 +604,7 @@ function updateCombinedText() {
     let value;
     if (node.type === 'folder' || (node.type === 'file' && node.config.mode !== 'text')) {
       value = currentPath(node);
-    } else if (isTextPair(node) || node.type === 'text') {
+    } else if (isComputedText(node) || node.type === 'text') {
       const input = {};
       for (const edge of project.edges) {
         if (edge.target !== id || !inputs(node).includes(edge.input)) continue;
@@ -1061,11 +1061,21 @@ function renderSettings(node) {
     case 'codex': {
       const wire = project.edges.find(edge => edge.target === node.id && edge.input === 'writeFolder');
       const folder = wire && nodeById(wire.source);
+      const browsers=profile.browserServers || [];
+      const permission=(key,label,disabled=false)=>'<label class="input-flag"><input type="checkbox" data-setting="'+key+'"'+
+        (config[key]?' checked':'')+(disabled && !config[key]?' disabled':'')+'>'+label+'</label>';
       const trust=profile.trustedMcpNames?.length ?
         '<p class="detail-help">Local MCP auto-approval · '+escape(profile.trustedMcpNames.join(', '))+'</p>' : '';
       return sessionSettings(node) + trust + field('Model', 'model', config.model, { placeholder: profile.model || 'Use CLI default' }) +
         field('Output type', 'outputType', config.outputType || 'text',
           { choices: { text: 'Text', json: 'JSON', file: 'File', image: 'Image' } }) +
+        '<h3>Permissions</h3>' +
+        field('Web search','webSearch',config.webSearch ?? 'cached',{choices:{disabled:'Disabled',cached:'Cached',live:'Live'}}) +
+        permission('internetAccess','Internet access for commands') +
+        '<p class="detail-help">Allows shell commands to send data over the network. Web search works separately.</p>' +
+        permission('browserAutomation','Browser automation',!browsers.length) +
+        '<p class="detail-help">'+(browsers.length ? 'Controls these trusted browser bridges only · '+escape(browsers.join(', ')) :
+          'Add and trust a browser server named playwright in Manage Nodes → MCP trust. Other MCP tools have separate access.')+'</p>' +
         (folder ? '<div class="field write-access"><span>Write folder</span><strong>' +
           escape(folder.config.path || 'Choose a path on the Folder node') + '</strong></div>' : '') +
         field(folder ? 'Access when disconnected' : 'Workspace access', 'sandbox', config.sandbox,
@@ -1248,7 +1258,7 @@ function updateSetting(event) {
     return;
   }
   if (!node || (!setting && !variable)) return;
-  const value = event.target.value;
+  const value = event.target.type==='checkbox' ? event.target.checked : event.target.value;
   if (variable) node.config.values[variable] = value;
   else if (setting === 'name') {
     node.name = value.trim() || types[node.type].name;
@@ -1282,6 +1292,7 @@ $('inspector-body').addEventListener('change', event => {
     changed();
     return;
   }
+  if (el.dataset.setting==='browserAutomation') renderInspector();
   if (el.dataset.setting==='mode' && types[nodeById(selectedNode)?.type]?.driver==='strata') {
     renderNodes();
     renderInspector();
