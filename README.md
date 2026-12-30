@@ -263,6 +263,39 @@ On the same canvas drag **Done** on the first box to **Input** on the second. **
 
 The **RUN** button on a box tests that box alone, ignoring its incoming and outgoing control wires. Drag a connection off its input to disconnect it. Try connected-workflows.relay.json and switch YES to NO.
 
+## Cohere Transcribe 2 Nano
+
+Connect **Microphone** or **File** (File path mode) → **Audio models → Cohere Transcribe 2 Nano** → **Chat Input** or **Preview**. Leave Audio language blank for detection or specify a language such as `en` or `es`. This adapter returns plain text. Use Whisper for translation or SRT.
+
+The [node definition](agents/cohere-nano.json) uses the [GGML conversion](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) of [Cohere's model](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano). The CPU adapter converts audio locally, starts a temporary authenticated loopback server and shuts it down after each run. Long recordings are split near quiet points every 20–25 seconds. Words can be split when there is no pause. The last argument in the JSON sets the CPU thread count.
+
+### Fresh Linux x86-64 setup
+
+From the checkout, use Python 3.12, uv, curl and tar. These commands install a dedicated llama.cpp build under the [standard runtime directory](CONFIGURATION.md). Use a new directory for a fresh install.
+
+```sh
+(
+  set -eu
+  runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/cohere-nano"
+  test ! -e "$runtime"
+  uv venv --python 3.12 "$runtime"
+  uv pip install --python "$runtime/bin/python" av==16.1.0
+  cd "$runtime"
+  base=https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8
+  curl -fLO "$base/cohere-transcribe-2.0-nano-Q4_K_M.gguf"
+  curl -fLO "$base/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"
+  sha256sum -c <<'HASHES'
+06cc8df4a3f2d942a55f90120b2091003933d8d79f5a5daa4e1b77edc3691161  cohere-transcribe-2.0-nano-Q4_K_M.gguf
+8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c  mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf
+HASHES
+  curl -fL https://github.com/ggml-org/llama.cpp/releases/download/b13805/llama-b13805-bin-ubuntu-x64.tar.gz -o runtime.tar.gz
+  tar -xzf runtime.tar.gz
+)
+npm run agents
+```
+
+Restart Relay and reload the editor. The build and cancellation cleanup were tested on Linux only. Other platforms require a matching llama-server binary, a local override of the `files` map and verification of child process cleanup on cancellation.
+
 ## Whisper audio transcription
 
 Open **Whisper transcription** and choose your own sample. Audio recordings are not distributed. Browse for an audio file in **File** (File path mode), connect it to **Whisper** under Audio models, then connect Preview or Save result. Language detection is automatic unless you enter a code such as `es` or `en`. Choose Translate to English for English output. For subtitles, choose SRT and set the Save result filename to `transcript.srt`.
@@ -286,7 +319,7 @@ The latest take is saved by relative path in the project. Each microphone keeps 
 
 ### Chat
 
-Open **Voice and text chat** and select **Chat**. Enter sends a typed message and Shift+Enter adds a line. To speak, press Record and then Stop. Microphone runs Whisper and sends its transcript to Chat Input’s **External text** port. Typed messages start at Chat Input and bypass transcription. Any text source can replace Whisper.
+Open **Voice and text chat** and select **Chat**. Enter sends a typed message and Shift+Enter adds a line. To speak, press Record and then Stop. With an empty chat message, press Space once to start recording and again to stop and run. Any draft text disables the shortcut until you clear or send it. Microphone runs Whisper and sends its transcript to Chat Input’s **External text** port. Typed messages start at Chat Input and bypass transcription. Any text source can replace Whisper.
 
 Wire Chat Input → agent Prompt → Chat Output. Connect a Text input, Join text, Combine text, a file in Read as text mode or another text-producing node to **System instructions**. Strata Direct uses a system message, Pi appends to its system prompt, and Codex uses developer instructions. Generic text CLI agents receive a labeled prefix on stdin. Changed instructions select a separate native session.
 

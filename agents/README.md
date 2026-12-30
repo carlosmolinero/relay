@@ -59,7 +59,7 @@ Set `"vision": true` only for launchers that have an image encoder. The bundled 
 
 Connect image File nodes to Context or through text nodes to Prompt. Relay attaches up to 20 MB total of PNG, JPEG, GIF or WebP images. Pi receives each file as a separate `@path` argument. Direct mode uses inline image data. If a custom launcher lacks vision, remove the vision flag to make image requests fail clearly.
 
-The audio-cli driver takes a local file via Audio. See whisper.json for the script and command configuration. The command receives the placeholders `{audio}`, `{model}`, `{language}`, `{task}` and `{format}` and should print only the transcript to stdout. See the project README for the offline Whisper setup.
+The audio-cli driver takes a local file via Audio. See whisper.json for the script and command configuration. The command receives the placeholders `{audio}`, `{model}`, `{language}`, `{task}` and `{format}` and should print only the transcript to stdout. Set `"transcribeOnly": true` for models that only support plain transcription. Paths in `files` can start with `{runtime}/` to resolve inside the agent’s runtime folder. See the project README for the offline Whisper and Cohere Nano setups.
 
 ### Codex MCP trust on this computer
 

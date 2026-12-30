@@ -1,0 +1,17 @@
+{
+  "name": "Cohere Transcribe 2 Nano",
+  "driver": "audio-cli",
+  "description": "Transcribe speech locally with Cohere Nano.",
+  "help": "Connect a Microphone or File to Audio. Leave language empty for automatic detection. Returns plain text. The local CPU server exits after each transcription.",
+  "command": "{python}",
+  "model": "Cohere Nano Q4",
+  "transcribeOnly": true,
+  "files": {
+    "script": "cohere-nano.py",
+    "server": "{runtime}/llama-b13805/llama-server",
+    "decoder": "{runtime}/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+    "encoder": "{runtime}/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"
+  },
+  "args": ["-I", "{script}", "{server}", "{decoder}", "{encoder}", "{audio}", "{language}", "6"],
+  "timeoutSeconds": 0
+}

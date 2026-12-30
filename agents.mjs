@@ -71,6 +71,7 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
     if (!['--model','-m'].includes(config.modelFlag)) throw Error('Choose --model or -m for modelFlag.');
     agent.modelFlag=config.modelFlag;
   }
+  if (driver==='audio-cli') agent.transcribeOnly=meta.transcribeOnly=config.transcribeOnly===true;
   const missing = [];
   function command(path) {
     const expanded = path === '{python}' ? join(runtime, paths.python) : expand(path, dir);
@@ -148,7 +149,8 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
       if (!/^\w+$/.test(key) || key in Object.prototype || ['prompt','model','output','width','height','seed'].includes(key)) {
         throw new Error('Invalid file placeholder ' + key + '.');
       }
-      const path = resolve(dir, expand(value, dir));
+      const path = typeof value==='string' && value.startsWith('{runtime}/')
+        ? resolve(runtime,value.slice(10)) : resolve(dir, expand(value, dir));
       agent.files[key] = path;
       try {
         accessSync(path, constants.R_OK);

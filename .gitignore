@@ -51,6 +51,8 @@
 !/agents/phonon.py
 !/agents/piper.json
 !/agents/strata.json
+!/agents/cohere-nano.json
+!/agents/cohere-nano.py
 !/agents/whisper.json
 !/agents/whisper.py
 !/agents/services/

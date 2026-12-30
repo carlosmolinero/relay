@@ -1084,6 +1084,7 @@ function renderSettings(node) {
     case 'tts-cli':
       return field('Voice','model',config.model || profile.model,{choices:profile.voices});
     case 'audio-cli':
+      if (profile.transcribeOnly) return field('Audio language','language',config.language,{placeholder:'Auto · es, en, fr…',max:3});
       return field('Audio language', 'language', config.language, {placeholder:'Auto · es, en, fr…', max:3}) +
         field('Task', 'task', config.task, {choices:{transcribe:'Transcribe', translate:'Translate to English'}}) +
         field('Transcript format', 'format', config.format, {choices:{text:'Plain text',srt:'Subtitles (SRT)'}});
@@ -2682,6 +2683,11 @@ function renderChat() {
   const mic = input && project.nodes.find(n=>n.type==='microphone' &&
     microphoneWorkflow(project,n.id).nodes.some(node=>node.id===input.id));
   $('voice').innerHTML = mic ? microphoneControls(mic) : '';
+  if (mic) {
+    const button=$('voice').querySelector('[data-record]');
+    button.title='Space to start or stop recording when the message is empty';
+    button.setAttribute('aria-keyshortcuts','Space');
+  }
   updateMicrophones();
 }
 
@@ -2868,7 +2874,25 @@ document.addEventListener('keydown', event => {
     } else projectAction('save');
     return;
   }
-  if (!$('chat').hidden) return;
+  if (!$('chat').hidden) {
+    if (event.key!==' ' || event.defaultPrevented || event.isComposing ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const draft=$('draft');
+    const button=$('voice').querySelector('[data-record]');
+    if (!button) return;
+    // Keep keyboard activation on other controls, including Speak replies.
+    const target=event.target;
+    if (target!==draft && target!==button && !target.matches('[data-tab="chat"]') &&
+        (target.isContentEditable || target.closest('input,textarea,select,button,a,summary,audio,video'))) return;
+    if (draft.value.length) {
+      if (target===button) event.preventDefault();
+      return;
+    }
+    if (button.disabled) return;
+    event.preventDefault();
+    if (!event.repeat) button.click();
+    return;
+  }
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault();
     runWorkflow();
