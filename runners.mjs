@@ -391,6 +391,7 @@ async function runAudioCli(agent, config, input, root, services) {
   const {task, format} = config;
   if (language && !/^[a-z]{2,3}$/.test(language)) throw new Error('Enter a language code such as es or en.');
   if (!['transcribe','translate'].includes(task) || !['text','srt'].includes(format)) throw new Error('Invalid transcription settings.');
+  if (agent.transcribeOnly && (task!=='transcribe' || format!=='text')) throw Error('This model only supports plain text transcription.');
   const args = formatArgs(agent, {model:agent.model, audio, language, task, format});
   return runProcess(agent.command, args, {cwd:root, timeout:agent.timeout, signal:services.signal, fullOutput:true});
 }
