@@ -49,12 +49,7 @@
 !/agents/moss.json
 !/agents/phonon.json
 !/agents/phonon.py
-!/agents/kokoro.json
-!/agents/kokoro.py
-!/agents/kitten-pico-es.json
-!/agents/kitten-pico-es.py
 !/scripts/setup-speech.mjs
-!/scripts/setup-kokoro.mjs
 !/agents/piper.json
 !/agents/strata.json
 !/agents/cohere-nano.json

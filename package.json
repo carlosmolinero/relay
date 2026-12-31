@@ -5,8 +5,7 @@
   "scripts": {
     "start": "node server.mjs",
     "setup:phonon": "node scripts/setup-speech.mjs phonon",
-    "setup:kitten": "node scripts/setup-speech.mjs kitten-pico-es",
-    "setup:kokoro": "node scripts/setup-kokoro.mjs",
+    "setup:piper": "node scripts/setup-speech.mjs piper",
     "agents": "node agents.mjs",
     "test": "node --test",
     "examples": "node scripts/examples.mjs"

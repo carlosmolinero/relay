@@ -917,26 +917,24 @@ function removeSelection() {
   changed();
 }
 
-function voiceKey(type,language) {
-  return 'relay.'+type+'.voice'+(language?'.'+language:'');
+function voiceKey(type) {
+  return 'relay.'+type+'.voice';
 }
-function lastVoice(type,language) {
+function lastVoice(type) {
   try {
-    const id=localStorage.getItem(voiceKey(type,language));
+    const id=localStorage.getItem(voiceKey(type));
     if (id && Object.hasOwn(types[type].voices,id)) return id;
   } catch { /* Storage is optional. */ }
 }
-const voiceLanguage=id=>/^e[fm]_/.test(id)?'es':'en';
 function changeVoice(node,key,value) {
   const type=node.type;
-  if (!['phonon','kokoro','kitten-pico-es'].includes(type) || !['voiceLanguage','model'].includes(key)) return false;
+  if (!['phonon','piper'].includes(type) || key!=='model') return false;
   const voices=types[type].voices;
-  const id=key==='model'?value:lastVoice(type,value) || Object.keys(voices).find(v=>voiceLanguage(v)===value);
+  const id=value;
   if (!id || !Object.hasOwn(voices,id)) return false;
   node.config.model=id;
   try {
     localStorage.setItem(voiceKey(type),id);
-    localStorage.setItem(voiceKey(type,voiceLanguage(id)),id);
   } catch { /* Keep the workflow selection even if storage is unavailable. */ }
   return true;
 }
@@ -953,7 +951,7 @@ function addNode(type, point) {
     id: crypto.randomUUID(), type, name: definition.name, isInput: false,
     x: 0, y: 0, config: structuredClone(definition.defaults),
   };
-  if (['phonon','kokoro','kitten-pico-es'].includes(type)) node.config.model=lastVoice(type) || definition.model;
+  if (['phonon','piper'].includes(type)) node.config.model=lastVoice(type) || definition.model;
   if (!point) {
     const center = toWorld({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 });
     node.x = center.x - nodeWidth(node) / 2;
@@ -1121,14 +1119,6 @@ function renderSettings(node) {
           { choices: { 'read-only': 'Read only', 'workspace-write': 'Workspace write' } });
     }
     case 'tts-cli':
-      if (node.type==='kokoro') {
-        const selected=config.model || profile.model;
-        const language=voiceLanguage(selected);
-        const voices=Object.fromEntries(Object.entries(profile.voices).filter(([id])=>voiceLanguage(id)===language));
-        const languages=Object.fromEntries(Object.keys(profile.voices).map(id=>[voiceLanguage(id),voiceLanguage(id)==='es'?'Spanish':'English']));
-        return field('Speech language','voiceLanguage',language,{choices:languages}) +
-          field('Voice','model',selected,{choices:voices});
-      }
       return field('Voice','model',config.model || profile.model,{choices:profile.voices});
     case 'audio-cli':
       if (profile.transcribeOnly) return field('Audio language','language',config.language,{placeholder:'Auto · es, en, fr…',max:3});
@@ -1308,7 +1298,6 @@ function updateSetting(event) {
   if (!node || (!setting && !variable)) return;
   const value = event.target.type==='checkbox' ? event.target.checked : event.target.value;
   if (changeVoice(node,setting,value)) {
-    if (setting==='voiceLanguage') renderInspector();
   } else if (variable) node.config.values[variable] = value;
   else if (setting === 'name') {
     node.name = value.trim() || types[node.type].name;
@@ -2158,6 +2147,7 @@ async function showProjects() {
   const list = $('project-list');
   list.textContent = 'Loading projects…';
   try {
+    if (project && savedVersion !== saveVersion) { queueSave(); await saveQueue; }
     const { projects, root } = await api('projects');
     $('project-root').textContent = 'Local folder · ' + root;
     list.innerHTML = projects.map(item => {
@@ -2168,10 +2158,15 @@ async function showProjects() {
       }
       const label = item.unavailable ? 'Unavailable' : current ? 'Current' : 'Open';
       const count = item.unavailable ? '' : ' · ' + item.count + (item.count === 1 ? ' node' : ' nodes');
-      return '<button class="project-row" data-project="' + escape(item.file) + '"' +
+      const title = item.revision ? 'Delete ' + item.name : 'Unsaved starter workflow';
+      const remove = '<button class="icon-button project-delete" title="' + escape(title) +
+        '" aria-label="' + escape(title) + '" data-delete-project="' + escape(item.file) +
+        '" data-revision="' + escape(item.revision || '') + '"' + (item.revision ? '' : ' disabled') +
+        '>' + inlineIcon('trash') + '</button>';
+      return '<div class="project-entry"><button class="project-row" data-project="' + escape(item.file) + '"' +
         (current ? ' aria-current="true" disabled' : item.unavailable ? ' disabled' : '') + '>' +
         inlineIcon('workflow') + '<span><strong>' + escape(item.name) + '</strong><small>' +
-        escape(item.file) + count + '</small></span><b>' + label + '</b></button>';
+        escape(item.file) + count + '</small></span><b>' + label + '</b></button>' + remove + '</div>';
     }).join('');
   } catch (error) {
     list.textContent = '';
@@ -2193,7 +2188,7 @@ function showProjectForm(copy) {
   $('project-name').select();
 }
 
-async function projectAction(action, file) {
+async function projectAction(action, file, revision) {
   if (projectBusy || running) return;
   projectBusy = true;
   projectError();
@@ -2205,12 +2200,17 @@ async function projectAction(action, file) {
       const error = await saveQueue;
       if (error && action !== 'copy') throw error;
     }
-    if (action === 'save') {
+    if (action === 'delete') {
+      await api('project?project=' + encodeURIComponent(file), 'DELETE', { revision });
+      if (file === currentFile) {
+        location.replace('/');
+        return;
+      }
+    } else if (action === 'save') {
       if (projectsDialog.open) projectsDialog.close();
       showToast('Saved ' + currentFile);
       return;
-    }
-    if (action === 'open') {
+    } else if (action === 'open') {
       await api('project' + projectQuery(file));
     } else {
       const name = $('project-name').value.trim();
@@ -2220,13 +2220,15 @@ async function projectAction(action, file) {
       const created = await api('projects', 'POST', { ...graph, name });
       file = created.file;
     }
-    location.replace('/' + projectQuery(file) + (action === 'open' && !$('form').hidden ? '#form' : ''));
+    if (action !== 'delete') location.replace('/' + projectQuery(file) + (action === 'open' && !$('form').hidden ? '#form' : ''));
   } catch (error) {
     projectError(error.message);
+    return;
   } finally {
     projectBusy = false;
     $('project-browser').inert = $('create-project').inert = $('close-projects').disabled = false;
   }
+  if (action === 'delete') await showProjects();
 }
 
 $('export-workflow').onclick = () => {
@@ -2280,6 +2282,16 @@ $('new-project').onclick = () => showProjectForm(false);
 $('save-as').onclick = () => showProjectForm(true);
 $('save-now').onclick = () => projectAction('save');
 $('project-list').onclick = event => {
+  const remove = event.target.closest('[data-delete-project]');
+  if (remove) {
+    const file = remove.dataset.deleteProject;
+    const name = remove.closest('.project-entry').querySelector('strong').textContent;
+    const reset = file === originalFile ? '\nThe starter workflow will return.' : '';
+    if (confirm('Permanently delete “' + name + '” (' + file + ')?\n\nOnly the workflow file will be deleted. Referenced files and outputs will remain.' + reset)) {
+      projectAction('delete', file, remove.dataset.revision);
+    }
+    return;
+  }
   const row = event.target.closest('[data-project]');
   if (row) projectAction('open', row.dataset.project);
 };
@@ -2463,7 +2475,6 @@ $('form-fields').addEventListener('input', event => {
   if (!setting && !variable) return;
   const node = nodeById(el.closest('[data-form-node]').dataset.formNode);
   if (changeVoice(node,setting,el.value)) {
-    if (setting==='voiceLanguage') renderForm();
   } else if (variable) node.config.values[variable] = el.value;
   else if (setting === 'text') {
     // A form edit must never silently remove a wire from the designed workflow.

@@ -38,6 +38,8 @@ Matching IDs override top-level keys. Arrays and nested objects replace entire v
 
 ## Python agents
 
+**All text-to-speech (TTS) and speech-to-text (STT) downloads are optional.** You can use Relay and text chat without any speech models. Install only the models your workflows use. Voice input and spoken replies work independently.
+
 In a CLI agent definition, `"command": "{python}"` selects the interpreter inside `<runtimes>/<id>/`. Use `"directory": "{runtime}"` when relative assets live there, as with Piper. Bundled adapter scripts such as whisper.py stay in Git. For a virtual environment named after the node ID, the interpreter is `Scripts/python.exe` on Windows and `bin/python` on macOS and Linux.
 
 For example, create the Piper environment in Windows PowerShell from the checkout.
@@ -48,7 +50,7 @@ $runtime = Join-Path $paths.runtimes 'piper'
 py -3.12 -m venv $runtime
 $python = Join-Path $runtime 'Scripts/python.exe'
 & $python -m pip install piper-tts==1.9.2
-& $python -m piper.download_voices --data-dir $runtime en_US-lessac-medium es_ES-davefx-medium
+& $python -m piper.download_voices --data-dir $runtime es_ES-davefx-medium
 ```
 
 See the [README](README.md) for Linux setup commands. Platform support depends on each tool and its dependencies. Linux launchers using GNU Screen or Flatpak need platform-specific replacements elsewhere.
@@ -57,7 +59,7 @@ See the [README](README.md) for Linux setup commands. Platform support depends o
 
 1. Stop Relay and run `node paths.mjs` in the new checkout. Back up any existing settings.
 2. Copy the contents of the old `agents/local/` and `engines/local/` into the printed agent and engine directories, including services and settings. Merge conflicts manually. Relay no longer scans those old directories by default. Review relative paths and trust entries before running.
-3. For each speech model you use, rerun its installer from the new checkout. Use `npm run setup:phonon` for US and UK English, `npm run setup:kitten` for Spanish, or `npm run setup:kokoro` for both languages. See the [README](README.md) for prerequisites. Recreate any manually installed Python environments under `<runtimes>/phonon`, `<runtimes>/piper` and `<runtimes>/whisper`. Virtual environments can embed absolute paths. Restore Phonon's `hf/` cache and Piper's voice files beside their environment directories' `bin/` or `Scripts/` folders. Whisper uses the user's Hugging Face cache.
+3. Skip this step if you use no speech models. For each speech model you use, rerun its installer from the new checkout. Use `npm run setup:phonon` for US and UK English and `npm run setup:piper` for Spanish. See the [README](README.md) for prerequisites. Recreate any manually installed Python environments under `<runtimes>/phonon`, `<runtimes>/piper` and `<runtimes>/whisper`. Virtual environments can embed absolute paths. Restore Phonon's `hf/` cache and Piper's voice files beside their environment directories' `bin/` or `Scripts/` folders. Whisper uses the user's Hugging Face cache.
 4. Run `npm run agents`, restart Relay and reload the browser. Test each installed model before removing old files. Projects, recordings, images and chat sessions remain separate from these settings.
 
 ## Codex browser automation

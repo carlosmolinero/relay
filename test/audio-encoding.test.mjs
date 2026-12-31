@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';
 
 test('bundled Python audio adapters exchange UTF-8 text with Relay',t=>{
   const sample='¿Dónde está España? ¡Qué alegría! Niño, café, pingüino.';
-  for (const id of ['cohere-nano','whisper','phonon','piper','kokoro','kitten-pico-es']) {
+  for (const id of ['cohere-nano','whisper','phonon','piper']) {
     const {args}=JSON.parse(readFileSync(new URL('../agents/'+id+'.json',import.meta.url)));
     const flags=args.slice(0,args.findIndex(arg=>arg==='-m'||arg==='{script}'));
     assert.deepEqual(flags,['-I','-X','utf8'],id);

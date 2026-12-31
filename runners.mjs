@@ -29,6 +29,20 @@ export function validateProject(project) {
       !Array.isArray(project.edges) || project.edges.length > 1000) throw new Error('Invalid project.');
   const ids = new Set();
   const nodes = project.nodes.map(node => {
+    // Preserve connections when opening projects with retired voice profiles.
+    const oldKokoro=node?.type==='kokoro' && !definitions.has('kokoro');
+    const oldLessac=node?.type==='piper' && node.config?.model==='en_US-lessac-medium' &&
+      !definitions.get('piper')?.voices?.[node.config.model];
+    if (oldKokoro || oldLessac) {
+      const spanish=oldKokoro && /^e[fm]_/.test(node.config?.model);
+      const model=spanish?'es_ES-davefx-medium':/^b[fm]_/.test(node.config?.model)?'Freya':'Everly';
+      node={...node,type:spanish?'piper':'phonon',name:node.name===(oldKokoro?'Kokoro':'Piper TTS')?'':node.name,
+        config:{...node.config,model}};
+    }
+    if (node?.type === 'kitten-pico-es' && !definitions.has(node.type)) {
+      node = {...node,type:'piper',name:node.name==='Kitten Pico · Spanish'?'':node.name,
+        config:{...node.config,model:'es_ES-davefx-medium'}};
+    }
     if (node?.type === 'instructions' && typeof node.config?.text === 'string') {
       // Preserve literal numbered placeholders in legacy instructions.
       const values = Object.fromEntries(variables(node.config.text).map(port=>[port,'$'+port]));
@@ -863,7 +877,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
     const eligible = n=>n && visible(n.id) && !owners.has(n.id) && pending.some(p=>p.id===n.id) &&
       !(project.groups ?? []).some(g=>g.nodeIds.includes(n.id));
     const targets=id=>project.edges.filter(e=>e.source===id).map(e=>nodesById.get(e.target)).filter(eligible);
-    const playable=n=>['phonon','kokoro','kitten-pico-es'].includes(n.type) && targets(n.id).some(p=>p.type==='playback');
+    const playable=n=>['phonon','piper'].includes(n.type) && targets(n.id).some(p=>p.type==='playback');
     const next=targets(source);
     const cleaner=next.find(n=>n.type==='cleanMarkdown' && targets(n.id).some(playable));
     const voice=targets(cleaner?.id ?? source).find(playable);

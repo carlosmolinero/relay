@@ -1,12 +1,12 @@
 {
   "name": "Piper TTS",
   "driver": "tts-cli",
-  "description": "Speak text locally.",
+  "description": "Speak Spanish locally with DaveFX.",
   "help": "Connect a text response. Select the matching voice and connect Play Audio or Save result to the WAV output.",
   "directory": "{runtime}",
   "command": "{python}",
-  "model": "en_US-lessac-medium",
-  "voices": {"en_US-lessac-medium":"English · Lessac", "es_ES-davefx-medium":"Spanish · DaveFX"},
+  "model": "es_ES-davefx-medium",
+  "voices": {"es_ES-davefx-medium":"Spanish · DaveFX"},
   "args": ["-I", "-X", "utf8", "-m", "piper", "-m", "{model}", "-f", "{output}"],
   "timeoutSeconds": 120
 }

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { listProjects, projectVersion, readProject, saveProject } from '../projects.mjs';
+import { deleteProject, listProjects, projectVersion, readProject, saveProject } from '../projects.mjs';
 
 async function workspace(t) {
   const root = await mkdtemp(join(tmpdir(), 'relay-projects-'));
@@ -82,4 +82,32 @@ test('duplicate filenames, invalid paths and corrupt files do not replace saved 
   await writeFile(join(root, 'broken.relay.json'), '{');
   await assert.rejects(readProject(root, 'broken.relay.json'), /Cannot open/);
   assert.ok((await listProjects(root)).projects.find(p => p.file === 'broken.relay.json').unavailable);
+});
+
+test('deleting a listed workflow checks freshness and leaves other files alone', async t => {
+  const root = await workspace(t);
+  const project = await readProject(root);
+  const {file, version} = await saveProject(root, {...project,name:'Test #1'}, undefined, true);
+  const listed = async () => (await listProjects(root)).projects.find(p=>p.file===file);
+  const {revision} = await listed();
+  await assert.rejects(deleteProject(root,'../'+file,revision), /Invalid/);
+  await assert.rejects(deleteProject(root,'package.json',revision), /Invalid/);
+  await assert.rejects(deleteProject(root,file), /changed/);
+  await saveProject(root,project,file);
+  await assert.rejects(deleteProject(root,file,revision), /changed/);
+  await writeFile(join(root,'output.txt'),'keep');
+  await deleteProject(root,file,(await listed()).revision);
+  assert.equal(await listed(),undefined);
+  await assert.rejects(saveProject(root,project,file,false,version));
+  assert.equal(await readFile(join(root,'output.txt'),'utf8'),'keep');
+});
+
+test('deleting the saved default restores the unsaved starter',async t=>{
+  const root = await workspace(t);
+  const starter = await readProject(root);
+  await saveProject(root,{...starter,name:'Saved'});
+  const [item] = (await listProjects(root)).projects;
+  await deleteProject(root,item.file,item.revision);
+  assert.equal((await readProject(root)).name,starter.name);
+  assert.equal((await listProjects(root)).projects[0].revision,undefined);
 });
