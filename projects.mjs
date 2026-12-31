@@ -1,4 +1,4 @@
-import { link, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { link, readFile, readdir, rename, rm, lstat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { validateProject } from './runners.mjs';
@@ -29,17 +29,32 @@ export async function readProject(root, file = original) {
   }
 }
 
+async function fileIdentity(path) {
+  const info = await lstat(path, { bigint: true });
+  if (!info.isFile()) throw new Error('Only regular workflow files can be deleted.');
+  return { updated: Number(info.mtimeMs), revision: [info.dev,info.ino,info.size,info.ctimeNs,info.mtimeNs].join('-') };
+}
+
+export async function deleteProject(root, file, revision) {
+  if (typeof file !== 'string' || file.includes(':')) throw new Error('Invalid project filename.');
+  const path = projectPath(root, file);
+  const info = await fileIdentity(path);
+  if (info.revision !== revision) throw new Error('Workflow changed. Reopen Projects and confirm again.');
+  await unlink(path);
+  return { deleted: file };
+}
+
 export async function listProjects(root) {
   const files = (await readdir(root, { withFileTypes: true }))
     .filter(entry => entry.isFile() && isProjectFile(entry.name)).map(entry => entry.name);
   if (!files.includes(original)) files.push(original);
   const projects = await Promise.all(files.map(async file => {
+    const info = await fileIdentity(join(root, file)).catch(() => ({ updated: 0 }));
     try {
       const { name, nodes } = await readProject(root, file);
-      const info = await stat(join(root, file)).catch(() => null);
-      return { file, name, count: nodes.length, updated: info?.mtimeMs ?? 0 };
+      return { file, name, count: nodes.length, ...info };
     } catch {
-      return { file, name: file, unavailable: true, updated: 0 };
+      return { file, name: file, unavailable: true, ...info };
     }
   }));
   return { root, projects: projects.sort((a, b) => b.updated - a.updated) };

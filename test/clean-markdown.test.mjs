@@ -37,3 +37,42 @@ test('streamed fragments are cleaned before synthesis without repeating the fina
   await queue.finish('Hello. Next link!');
   assert.deepEqual(heard,['Hello.','Next link!']);
 });
+
+function captureSpeech(clean=cleanMarkdown) {
+  const heard=[];
+  const queue=sentenceQueue(async text=>{
+    heard.push(text);
+    const wav=Buffer.alloc(48);
+    wav.write('data',36);
+    return wav;
+  },()=>{},clean);
+  return {queue,heard};
+}
+
+test('interview progress and final answer do not replay streamed questions',async()=>{
+  const {queue,heard}=captureSpeech();
+  queue.add('Let me check. ');
+  queue.add('**Question one.** What is your experience? ');
+  const wav=await queue.finish('Question one. What is your experience?');
+  assert.deepEqual(heard,['Let me check.','Question one.','What is your experience?']);
+  assert.equal(wav.length,44+3*4);
+});
+
+test('finish speaks only the tail after a separate tool update, with or without Markdown',async()=>{
+  for (const clean of [null,cleanMarkdown]) {
+    const {queue,heard}=captureSpeech(clean);
+    queue.add('Checking notes. ');
+    queue.add('First question. Next');
+    await queue.finish('First question. Next');
+    assert.deepEqual(heard,['Checking notes.','First question.','Next']);
+  }
+});
+
+test('Codex item boundaries isolate progress and preserve deliberate repeated sentences',async()=>{
+  const {queue,heard}=captureSpeech();
+  queue.add('Checking notes. ', 'progress');
+  queue.add('**Again.** Again. ', 'answer');
+  queue.add('Last question', 'answer');
+  await queue.finish('Again.\nAgain. Last question');
+  assert.deepEqual(heard,['Checking notes.','Again.','Again.','Last question']);
+});

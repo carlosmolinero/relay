@@ -24,6 +24,8 @@ Use Node.js 22 or later. Linux is the tested platform. From a writable checkout,
 npm start
 ```
 
+**All text-to-speech (TTS) and speech-to-text (STT) downloads are optional.** You can use Relay and text chat without any speech models. Install only the models your workflows use. Voice input and spoken replies work independently.
+
 Optional commands include `npm test` for the test suite, `npm run agents` to check the installed definitions and `npm run examples` to copy the [example workflows](examples/workflows) into Projects. The copy command skips existing files. Personal projects, media, model files and local settings are excluded from version control. Review the [contribution and release checklist](CONTRIBUTING.md) before publishing.
 
 ## Discover an agent
@@ -149,6 +151,7 @@ Pick one text backend first. These are conservative starting points for testing 
 | Offline general text chat | [Qwen2.5 7B Instruct GGUF](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF), Q4_K_M | llama.cpp, direct mode, context 8192, GPU layers 0, port 8096. Connect Conversation History for multi-turn chat. |
 | Vision on the original Strata setup | Strata 4 with its matching Qwen vision projector | Select the Strata 4 launcher on port 8090. Use Direct for one-off requests or Pi with Reuse session for chat and tools. Confirm the wrapper loads the projector. The two GGUF text examples above cannot interpret images. |
 | Local dictation | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) multilingual `small` | Cache the model first. The bundled adapter uses CPU int8 and offline loading. Start with Transcribe, Text, language blank for detection or `es` for Spanish. Try `base` if latency is high. |
+| Spoken Spanish replies | Piper with Spanish · DaveFX | Run `npm run setup:piper` and connect Clean Markdown → Piper → Play Audio. |
 | Spoken English replies | Phonon with Everly | Connect Chat Output's source to Phonon → Play Audio. Enable Speak replies. Test a short sentence before a long conversation. |
 | Image generation on a configured MOSS host | MOSS Turbo | Start at 512 × 512 with a fixed seed for comparisons. Check the encoder service and model preset before increasing resolution. |
 
@@ -183,6 +186,8 @@ Trust is local to the standard Codex node and applies to all its Relay workflows
 ## Projects
 
 Click **Projects** in the top bar or press Ctrl+O (⌘O on Mac). Choose **New project** for an empty canvas, **Save as…** for a copy of the current graph, or **Open** beside a saved project. Changes autosave. **Save** (Ctrl+S) writes immediately, and Ctrl+Shift+S opens **Save as…**.
+
+To permanently delete a saved workflow, open **Projects**, click its trash icon and confirm the filename. Referenced files and outputs stay on disk. Deleting the active workflow opens the starter project. Deleting the saved starter restores the built-in example.
 
 The original project stays in `relay.project.json`. New projects use `<name>.relay.json` in the same local directory. Rename edits the display title and leaves the filename unchanged. Each project has a bookmarkable URL and separate browser run history. Copies keep the graph, including sub-workflows, and point to the same files and folders. Change output destinations if the copies need separate outputs.
 
@@ -263,6 +268,10 @@ On the same canvas drag **Done** on the first box to **Input** on the second. **
 
 The **RUN** button on a box tests that box alone, ignoring its incoming and outgoing control wires. Drag a connection off its input to disconnect it. Try connected-workflows.relay.json and switch YES to NO.
 
+## Microphone silence detection
+
+Empty and silent recordings skip transcription and downstream chat actions. A short energy check ignores quiet frames and isolated clicks. Ambient noise can still trigger transcription. Whisper also uses its built-in voice activity filter.
+
 ## Cohere Transcribe 2 Nano
 
 Connect **Microphone** or **File** (File path mode) → **Audio models → Cohere Transcribe 2 Nano** → **Chat Input** or **Preview**. Leave Audio language blank for detection or specify a language such as `en` or `es`. This adapter returns plain text. Use Whisper for translation or SRT.
@@ -331,27 +340,25 @@ Conversations stay in this browser by project filename. Clear removes the curren
 
 The voice chat demo uses **Audio models → Phonon** for local English speech. Keep the agent connected directly to Chat Output for formatted replies. Wire a second branch through **Inputs → Clean Markdown → Phonon → Play Audio**. Clean Markdown outputs plain text, keeping link labels, image descriptions and code content. It also works with Piper, Preview and Save result. Streaming Phonon cleans completed sentences as they arrive. Long or incomplete Markdown may wait until the response ends. Choose a voice in the Inspector. Everly is the default. The CPU process exits after generating each WAV. The latest WAV replaces the previous one for this workflow and node.
 
-To install Phonon on another Linux machine, run these commands from the project directory and restart Relay. This caches the English model and all five voices for offline use.
+### Install English and Spanish voices
+
+From the Relay folder with Node.js 22+ and either uv or Python 3.12 with pip, run only the command for each voice model you want. The first download needs internet access. Neither installer requires a Hugging Face account.
 
 ```sh
-runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/phonon"
-python3 -m venv "$runtime"
-"$runtime"/bin/pip install ptts==0.10.0
-for voice in Everly Easton Harper Hadley Micah; do
-  HF_HOME="$runtime/hf" "$runtime"/bin/ptts --lang en --voice "$voice" "Hello." -o "$runtime"/sample.wav
-done
+npm run setup:phonon
+npm run setup:piper
 ```
 
-For Spanish, replace Phonon with **Piper TTS**. Choose English (Lessac) or Spanish (DaveFX) in the Piper Inspector to match the reply language. In Chat, **Speak replies** defaults to on. Unchecking it stops playback and skips speech generation on later turns. The preference is stored in this browser per project. Chat speaks automatically after Send or Stop. Stop speaking interrupts the reply without changing the preference. Starting another recording stops the previous reply.
+- **Phonon** installs the English 31M model and caches all 20 voices from the [voice catalogue](https://huggingface.co/gradium/phonon-voices). Rerun the command to add UK voices to an existing installation. The dropdown marks each accent as UK or US.
+  - **UK** — Alfie, Bryony, Edwin, Elodie-Rose, Freya, Hugh, Imogen, Lottie, Maeve, Pippa, Reuben, Spencer, Teddy, Tilly and Toby.
+  - **US** — Everly, Easton, Harper, Hadley and Micah.
+- **Piper** installs DaveFX for Spanish. Select **Spanish · DaveFX** in the Voice dropdown.
 
-Each Piper node replaces one WAV under `.relay/recordings` per workflow name. Use Save result to keep a separate copy. Piper exits after each reply. For a fresh installation on Linux, run these commands from the Relay folder and restart Relay.
+Restart Relay and refresh the browser. Under **Audio models**, choose the node for your language and select **Inspector → Voice**. Connect the agent to Chat Output and also to **Clean Markdown → speech node → Play Audio**. Ask the agent to respond in the selected language. Each workflow keeps its voice and newly added nodes remember your last choice per model in the same browser.
 
-```sh
-runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/piper"
-python3 -m venv "$runtime"
-"$runtime"/bin/pip install piper-tts==1.9.2
-"$runtime"/bin/python -m piper.download_voices --data-dir "$runtime" en_US-lessac-medium es_ES-davefx-medium
-```
+In Chat, **Speak replies** defaults to on. Unchecking it stops playback and skips speech generation on later turns. The preference is stored in this browser per project. Chat speaks automatically after Send or Stop. Stop speaking interrupts the reply without changing the preference. Starting another recording stops the previous reply.
+
+Each Piper node replaces one WAV under `.relay/recordings` per workflow name. Use Save result to keep a separate copy. Piper exits after each reply.
 
 ### Streaming and agent sessions
 
@@ -360,7 +367,7 @@ python3 -m venv "$runtime"
 - When checked, the agent receives the Conversation History transcript on the first turn, then resumes its own session with each new prompt. The history count limits the initial transcript, not the agent’s later native history. The agent handles compaction. Turning reuse off uses ephemeral chat turns with the connected Conversation History input. Turning it back on resumes the previous saved session. Use New chat to start fresh.
 - Each browser conversation has its own ID. Relay keeps separate agent IDs per node, model, instructions and workspace access under `.relay/sessions`. The separate **Shared Pi memory** checkbox allows the memory tool in Pi chats to read and write Pi’s regular database, including from new chats. With it off, Relay sets MEMORY_DB to a session-specific file or an in-memory store for ephemeral turns. Switching databases does not copy memories or remove content already present in the conversation. This setting only applies to Pi chat runs. Codex stores its native threads through the local Codex CLI. Clearing the browser chat disconnects the session and leaves native files on disk.
 - Chat uses Pi JSON events or Codex CLI app-server over stdio. Non-chat runs still use one-shot Pi or Codex exec. Strata Direct uses streamed chat completions for plain Chat Output and requests KV reuse for Conversation History prompts. The server may evict cached tokens. Reusing an agent session preserves context across restarts but cannot keep an unloaded model’s KV cache.
-- For live speech, connect the same plain-text agent directly to Chat Output and Phonon → Play Audio. Keep the speech nodes outside groups and loops. With Speak replies enabled, complete sentences are synthesized in order during generation. The final WAV is assembled from those segments. Muting or stopping clears queued playback. Structured and transformed outputs wait for the full result.
+- For live speech, connect the same plain-text agent directly to Chat Output and to Phonon or Piper → Play Audio. You can insert Clean Markdown between the agent and the speech node without losing streaming. Keep the speech nodes outside groups and loops. With Speak replies enabled, complete sentences are synthesized in order during generation. Relay tracks Codex messages separately so a progress update before the answer does not cause the answer to play twice. The final WAV is assembled from those segments. Muting or stopping clears queued playback. Structured and transformed outputs wait for the full result.
 
 ### Bash
 

@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "setup:phonon": "node scripts/setup-speech.mjs phonon",
+    "setup:piper": "node scripts/setup-speech.mjs piper",
     "agents": "node agents.mjs",
     "test": "node --test",
     "examples": "node scripts/examples.mjs"

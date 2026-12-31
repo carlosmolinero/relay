@@ -12,6 +12,6 @@
     "decoder": "{runtime}/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
     "encoder": "{runtime}/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf"
   },
-  "args": ["-I", "{script}", "{server}", "{decoder}", "{encoder}", "{audio}", "{language}", "6"],
+  "args": ["-I", "-X", "utf8", "{script}", "{server}", "{decoder}", "{encoder}", "{audio}", "{language}", "6"],
   "timeoutSeconds": 0
 }

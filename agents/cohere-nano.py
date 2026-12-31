@@ -11,6 +11,10 @@ import wave
 from pathlib import Path
 
 import av
+from itertools import chain
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from audio_gate import audible
 
 
 def chunks(path):
@@ -63,6 +67,12 @@ def transcribe(port, key, samples, language):
 
 def main():
     server, decoder, encoder, audio, language, threads = sys.argv[1:]
+    if not Path(audio).stat().st_size:
+        return
+    clips = (part for part in chunks(audio) if audible(memoryview(part).cast('h'), 32768))
+    first = next(clips, None)
+    if first is None:
+        return
     key = secrets.token_hex(32)
     args = [server, '-m', decoder, '--mmproj', encoder, '--host', '127.0.0.1',
             '--port', '0', '--no-ui', '-np', '1', '-c', '2048',
@@ -93,7 +103,7 @@ def main():
                     pass
             reader = threading.Thread(target=drain, daemon=True)
             reader.start()
-            for samples in chunks(audio):
+            for samples in chain([first], clips):
                 print(transcribe(int(match[1]), key, samples, language), flush=True)
         finally:
             proc.kill()

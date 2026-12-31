@@ -29,6 +29,20 @@ export function validateProject(project) {
       !Array.isArray(project.edges) || project.edges.length > 1000) throw new Error('Invalid project.');
   const ids = new Set();
   const nodes = project.nodes.map(node => {
+    // Preserve connections when opening projects with retired voice profiles.
+    const oldKokoro=node?.type==='kokoro' && !definitions.has('kokoro');
+    const oldLessac=node?.type==='piper' && node.config?.model==='en_US-lessac-medium' &&
+      !definitions.get('piper')?.voices?.[node.config.model];
+    if (oldKokoro || oldLessac) {
+      const spanish=oldKokoro && /^e[fm]_/.test(node.config?.model);
+      const model=spanish?'es_ES-davefx-medium':/^b[fm]_/.test(node.config?.model)?'Freya':'Everly';
+      node={...node,type:spanish?'piper':'phonon',name:node.name===(oldKokoro?'Kokoro':'Piper TTS')?'':node.name,
+        config:{...node.config,model}};
+    }
+    if (node?.type === 'kitten-pico-es' && !definitions.has(node.type)) {
+      node = {...node,type:'piper',name:node.name==='Kitten Pico · Spanish'?'':node.name,
+        config:{...node.config,model:'es_ES-davefx-medium'}};
+    }
     if (node?.type === 'instructions' && typeof node.config?.text === 'string') {
       // Preserve literal numbered placeholders in legacy instructions.
       const values = Object.fromEntries(variables(node.config.text).map(port=>[port,'$'+port]));
@@ -391,7 +405,8 @@ async function runSpeech(agent,config,input,root,services,node,workflow) {
 
 async function runAudioCli(agent, config, input, root, services) {
   if (!input.audio) throw new Error('Connect a File in File path mode to Audio.');
-  const {path: audio} = await selectPath(root, asText(input.audio), 'file');
+  const {path: audio,info} = await selectPath(root, asText(input.audio), 'file');
+  if (!info.size) return '';
   const language = config.language.trim().toLowerCase();
   const {task, format} = config;
   if (language && !/^[a-z]{2,3}$/.test(language)) throw new Error('Enter a language code such as es or en.');
@@ -862,7 +877,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
     const eligible = n=>n && visible(n.id) && !owners.has(n.id) && pending.some(p=>p.id===n.id) &&
       !(project.groups ?? []).some(g=>g.nodeIds.includes(n.id));
     const targets=id=>project.edges.filter(e=>e.source===id).map(e=>nodesById.get(e.target)).filter(eligible);
-    const playable=n=>n.type==='phonon' && targets(n.id).some(p=>p.type==='playback');
+    const playable=n=>['phonon','piper'].includes(n.type) && targets(n.id).some(p=>p.type==='playback');
     const next=targets(source);
     const cleaner=next.find(n=>n.type==='cleanMarkdown' && targets(n.id).some(playable));
     const voice=targets(cleaner?.id ?? source).find(playable);
@@ -929,7 +944,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           const speech = live && startSpeech(node.id);
           if (live || (chat.stream && input.conversation)) input.notify = event => {
             if (!live && !(event.phase || event.tool || event.thinking)) return;
-            if (event.delta && speech) speech.add(event.delta);
+            if (event.delta && speech) speech.add(event.delta,event.itemId);
             if (event.timings) step.timings = event.timings;
             chat.stream({source:node.id,...event});
           };
@@ -943,10 +958,14 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           if (!iteration || !Object.hasOwn(input, 'value')) throw new Error('Connect a result inside For Each to Collect’s Value input.');
           step.output = input.value;
         } else step.output = await evaluate(node, input, root, services, chat, project.name);
-        if (node.type === 'chat') chat.received?.(step.output);
-        imagesByNode.set(node.id, ['chat','memory'].includes(node.type) ? images : imagePaths(node, step.output, images));
-        Object.assign(step, {status:'success', message:input.images?.length ? 'Completed with ' +
-          images.length + (images.length === 1 ? ' image' : ' images') : 'Completed'});
+        if (types[node.type]?.driver==='audio-cli' && !step.output.trim()) {
+          Object.assign(step,{status:'skipped',inactive:true,noSpeech:true,message:'No speech detected. Try recording again.'});
+        } else {
+          if (node.type === 'chat') chat.received?.(step.output);
+          imagesByNode.set(node.id, ['chat','memory'].includes(node.type) ? images : imagePaths(node, step.output, images));
+          Object.assign(step, {status:'success', message:input.images?.length ? 'Completed with ' +
+            images.length + (images.length === 1 ? ' image' : ' images') : 'Completed'});
+        }
       } catch (error) {
         signal.throwIfAborted();
         Object.assign(step, {status:'error', message:error.message});

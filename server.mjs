@@ -4,7 +4,7 @@ import {trustRequest} from './mcp-trust.mjs';
 import { createServer } from 'node:http';
 import {saveRecording} from './recordings.mjs';
 import {readFile} from 'node:fs/promises';
-import { listProjects, projectVersion, readProject, saveProject } from './projects.mjs';
+import { deleteProject, listProjects, projectVersion, readProject, saveProject } from './projects.mjs';
 import { bashAvailable, bashEnabled, setBashPermission, setupPreference, managerList, manageDefinition, catalog, errors, definitions } from './agents.mjs';
 import { readWave, imageType, executeWorkflow, listDirectory, selectPath, validateProject } from './runners.mjs';
 
@@ -108,6 +108,11 @@ const server = createServer(async (request, response) => {
         const project = await readProject(root, file);
         response.setHeader('ETag', projectVersion(project));
         respond(response, 200, project);
+      } else if (route === 'DELETE /api/project') {
+        const { revision } = await requestJson(request);
+        const deleting = saveQueue.then(() => deleteProject(root, file, revision));
+        saveQueue = deleting.catch(() => {});
+        respond(response, 200, await deleting);
       } else if (route === 'PUT /api/project' || route === 'POST /api/projects') {
         const project = await requestJson(request);
         const saving = saveQueue.then(() => saveProject(root, project, file, route === 'POST /api/projects', request.headers['if-match']));

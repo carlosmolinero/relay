@@ -1,8 +1,8 @@
-// Phonon emits PCM WAVs. Keep a single ordered synthesis queue per output.
+// Speech adapters emit PCM WAVs. Keep a single ordered synthesis queue per output.
 export function sentenceQueue(synthesize, emit, clean) {
   let buffer='', full='', work=Promise.resolve(), failure, size=44;
   const parts=[];
-  let spoken='';
+  let spoken='', messageId;
   // Parse the accumulated source at sentence boundaries so markdown syntax
   // split across deltas remains intact. Finish receives the node's plain text.
   function streamClean(delta) {
@@ -28,7 +28,7 @@ export function sentenceQueue(synthesize, emit, clean) {
       if (failure) return;
       const wav=await synthesize(text.trim());
       if (wav.toString('ascii',36,40)!=='data' || (parts.length && !wav.subarray(12,36).equals(parts[0].subarray(12,36)))) {
-        throw new Error('Phonon returned incompatible WAV audio.');
+        throw new Error('Speech model returned incompatible WAV audio.');
       }
       size+=wav.length-44;
       if (size>64*1024*1024) throw new Error('Speech exceeds 64 MB.');
@@ -37,7 +37,13 @@ export function sentenceQueue(synthesize, emit, clean) {
     }).catch(error=>{failure=error;});
   }
   return {
-    add(delta) {
+    add(delta, id) {
+      // Codex can send separate progress and answer items in a single turn.
+      // Keep the queued WAVs, but never parse one item's Markdown into another.
+      if (id!=null && id!==messageId) {
+        full=buffer=spoken='';
+        messageId=id;
+      }
       full+=delta;
       if (clean) return streamClean(delta);
       buffer+=delta;
@@ -51,11 +57,15 @@ export function sentenceQueue(synthesize, emit, clean) {
     },
     async finish(text) {
       if (!full) return null;
-      const final=text.trim();
-      // Agent tool turns can have separate preliminary and final messages.
-      if (clean) enqueue(final.startsWith(spoken) ? final.slice(spoken.length) : final);
-      else if (!full.trimEnd().endsWith(final)) enqueue(final);
-      else enqueue(buffer);
+      // Match the final reply against the streamed transcript, not the WAVs
+      // already emitted. Providers without item IDs can prepend tool updates.
+      const normalize=value=>value.trim().replace(/\s+/gu,' ');
+      const final=normalize(text);
+      const streamed=normalize(clean ? clean(full) : full);
+      const queued=normalize(clean ? spoken : full.slice(0,full.length-buffer.length));
+      const offset=streamed.endsWith(final) ? streamed.length-final.length : 0;
+      const prefix=queued.slice(offset);
+      enqueue(final.startsWith(prefix) ? final.slice(prefix.length) : final);
       await work;
       if (failure) throw failure;
       if (!parts.length) return null;

@@ -478,6 +478,9 @@ h1 { font-size: 22px; line-height: 1.2; font-weight: 730; letter-spacing: -.04em
 .projects-heading h2 { margin: 0; }
 .project-actions { flex-wrap: wrap; margin-bottom: 24px; }
 #project-list { max-height: 42vh; overflow-y: auto; }
+.project-entry { display: flex; align-items: center; gap: 6px; padding-right: 4px; }
+.project-entry .project-row { flex: 1; min-width: 0; }
+.project-delete:is(:hover, :focus-visible) { color: #b42318; background: #fee4e2; }
 .project-row {
   width: 100%; padding: 12px; text-align: left; gap: 12px; border: 0;
   border-radius: 9px; background: transparent; color: var(--body); font-size: 12px;
