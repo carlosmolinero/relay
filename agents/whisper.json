@@ -6,6 +6,6 @@
   "command": "{python}",
   "model": "small",
   "files": { "script": "whisper.py" },
-  "args": ["-I", "{script}", "{model}", "{audio}", "{language}", "{task}", "{format}"],
+  "args": ["-I", "-X", "utf8", "{script}", "{model}", "{audio}", "{language}", "{task}", "{format}"],
   "timeoutSeconds": 0
 }

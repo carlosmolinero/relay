@@ -1,0 +1,24 @@
+{
+  "name": "Kitten Pico · Spanish",
+  "driver": "tts-cli",
+  "description": "Speak Spanish locally with Kitten TTS 2 Pico.",
+  "help": "Choose a Spanish voice and connect Play Audio to the WAV output. Supply Spanish text. This node does not translate replies.",
+  "command": "{python}",
+  "args": ["-I", "-X", "utf8", "{script}", "{config}", "{model}", "{output}"],
+  "files": {
+    "script": "kitten-pico-es.py",
+    "config": "{runtime}/model/config.json",
+    "vocab": "{runtime}/model/vocab.json",
+    "weights": "{runtime}/model/kitten_tts_2_pico_es.onnx",
+    "voices": "{runtime}/model/voices_es.npz"
+  },
+  "voiceFormat": "name",
+  "model": "Sofia",
+  "voices": {
+    "Sofia": "Sofía",
+    "Elena": "Elena",
+    "Pablo": "Pablo",
+    "Mateo": "Mateo"
+  },
+  "timeoutSeconds": 120
+}

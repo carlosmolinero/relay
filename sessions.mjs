@@ -106,7 +106,7 @@ export async function codexChat(command,{cwd,sandbox,model,prompt,overrides=[],s
         }
         if(method==='item/agentMessage/delta') {
           partial+=params.delta;
-          notify?.({delta:params.delta});
+          notify?.({delta:params.delta,itemId:params.itemId});
         } else if(method==='item/completed' && params.item.type==='agentMessage') {
           answer=params.item.text;
         } else if(method==='turn/completed') {

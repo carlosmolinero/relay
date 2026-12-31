@@ -40,3 +40,36 @@ test('Phonon uses named voices and produces offline WAV audio', {
   const {bytes}=await readWave(root,result.steps.find(s=>s.nodeId==='playback').output.path);
   assert.ok(bytes.length>1000);
 });
+
+test('Kokoro writes playable English and Spanish audio offline',{
+  skip:!existsSync(join(paths.runtimes,'kokoro/kokoro-v1.0.onnx'))
+},async t=>{
+  const root=await mkdtemp(join(tmpdir(),'relay-kokoro-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  for (const [model,message] of [['af_heart','Good morning.'],['ef_dora','¡Buenos días! ¿Cómo estás?']]) {
+    const speechGraph=validateProject({...graph,nodes:nodes.map(n=>n.type==='piper'?{...n,type:'kokoro',config:{model}}:n)});
+    const result=await executeWorkflow(speechGraph,root,null,{},undefined,undefined,{message});
+    assert.equal(result.status,'success',JSON.stringify(result.steps));
+    const {bytes}=await readWave(root,result.steps.at(-1).output.path);
+    assert.ok(bytes.length>1000);
+  }
+});
+
+for (const [type, message, count] of [
+  ['phonon','Good morning. How are you today?',15],
+  ['kitten-pico-es','¡Buenos días! ¿Cómo estás hoy?',4]
+]) {
+  test(type+' offline voice catalogue through Play Audio',{skip:process.env.RELAY_TEST_VOICES!=='1'},async t=>{
+    const root=await mkdtemp(join(tmpdir(),'relay-voices-'));
+    t.after(()=>rm(root,{recursive:true,force:true}));
+    const voices=Object.keys(definitions.get(type).voices);
+    assert.equal(type==='phonon'?voices.length-5:voices.length,count);
+    for(const model of voices) {
+      const project=validateProject({...graph,nodes:nodes.map(n=>n.type==='piper'?{...n,type,config:{model}}:n)});
+      const result=await executeWorkflow(project,root,null,{},undefined,undefined,{message});
+      assert.equal(result.status,'success',model+' '+JSON.stringify(result.steps));
+      const {bytes}=await readWave(root,result.steps.at(-1).output.path);
+      assert.ok(bytes.length>1000 && bytes.toString('ascii',36,40)==='data',model);
+    }
+  });
+}

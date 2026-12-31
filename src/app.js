@@ -917,6 +917,30 @@ function removeSelection() {
   changed();
 }
 
+function voiceKey(type,language) {
+  return 'relay.'+type+'.voice'+(language?'.'+language:'');
+}
+function lastVoice(type,language) {
+  try {
+    const id=localStorage.getItem(voiceKey(type,language));
+    if (id && Object.hasOwn(types[type].voices,id)) return id;
+  } catch { /* Storage is optional. */ }
+}
+const voiceLanguage=id=>/^e[fm]_/.test(id)?'es':'en';
+function changeVoice(node,key,value) {
+  const type=node.type;
+  if (!['phonon','kokoro','kitten-pico-es'].includes(type) || !['voiceLanguage','model'].includes(key)) return false;
+  const voices=types[type].voices;
+  const id=key==='model'?value:lastVoice(type,value) || Object.keys(voices).find(v=>voiceLanguage(v)===value);
+  if (!id || !Object.hasOwn(voices,id)) return false;
+  node.config.model=id;
+  try {
+    localStorage.setItem(voiceKey(type),id);
+    localStorage.setItem(voiceKey(type,voiceLanguage(id)),id);
+  } catch { /* Keep the workflow selection even if storage is unavailable. */ }
+  return true;
+}
+
 function addNode(type, point) {
   if (project.nodes.length >= 200) {
     showToast('This project has reached its 200-node limit.');
@@ -929,6 +953,7 @@ function addNode(type, point) {
     id: crypto.randomUUID(), type, name: definition.name, isInput: false,
     x: 0, y: 0, config: structuredClone(definition.defaults),
   };
+  if (['phonon','kokoro','kitten-pico-es'].includes(type)) node.config.model=lastVoice(type) || definition.model;
   if (!point) {
     const center = toWorld({ x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 });
     node.x = center.x - nodeWidth(node) / 2;
@@ -1096,6 +1121,14 @@ function renderSettings(node) {
           { choices: { 'read-only': 'Read only', 'workspace-write': 'Workspace write' } });
     }
     case 'tts-cli':
+      if (node.type==='kokoro') {
+        const selected=config.model || profile.model;
+        const language=voiceLanguage(selected);
+        const voices=Object.fromEntries(Object.entries(profile.voices).filter(([id])=>voiceLanguage(id)===language));
+        const languages=Object.fromEntries(Object.keys(profile.voices).map(id=>[voiceLanguage(id),voiceLanguage(id)==='es'?'Spanish':'English']));
+        return field('Speech language','voiceLanguage',language,{choices:languages}) +
+          field('Voice','model',selected,{choices:voices});
+      }
       return field('Voice','model',config.model || profile.model,{choices:profile.voices});
     case 'audio-cli':
       if (profile.transcribeOnly) return field('Audio language','language',config.language,{placeholder:'Auto · es, en, fr…',max:3});
@@ -1274,7 +1307,9 @@ function updateSetting(event) {
   }
   if (!node || (!setting && !variable)) return;
   const value = event.target.type==='checkbox' ? event.target.checked : event.target.value;
-  if (variable) node.config.values[variable] = value;
+  if (changeVoice(node,setting,value)) {
+    if (setting==='voiceLanguage') renderInspector();
+  } else if (variable) node.config.values[variable] = value;
   else if (setting === 'name') {
     node.name = value.trim() || types[node.type].name;
     $('inspector-body').querySelector('.detail-name').textContent = customName(node);
@@ -2427,7 +2462,9 @@ $('form-fields').addEventListener('input', event => {
   const { setting, variable } = el.dataset;
   if (!setting && !variable) return;
   const node = nodeById(el.closest('[data-form-node]').dataset.formNode);
-  if (variable) node.config.values[variable] = el.value;
+  if (changeVoice(node,setting,el.value)) {
+    if (setting==='voiceLanguage') renderForm();
+  } else if (variable) node.config.values[variable] = el.value;
   else if (setting === 'text') {
     // A form edit must never silently remove a wire from the designed workflow.
     const ports = inputs({ ...node, config: { ...node.config, text: el.value } });
@@ -2873,7 +2910,7 @@ async function runWorkflow(group, mic, turn) {
       result.activity = finishActivity(result.status==='error'?'Failed':'Completed');
       drafts.clear();
       for (const step of replies) addMessage('assistant',stepContent(step),isImage(step.output) ? step.output.path : undefined);
-      chatStatus = result.steps.find(s=>s.status==='error')?.message || (replies.length ? cacheReport : 'Run finished without a Chat Output.');
+      chatStatus = result.steps.find(s=>s.status==='error')?.message || (replies.length ? cacheReport : result.steps.find(s=>s.noSpeech)?.message || 'Run finished without a Chat Output.');
     }
     if (mic) {
       result.groupId = 'mic-' + mic.id;

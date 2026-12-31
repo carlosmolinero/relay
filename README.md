@@ -263,6 +263,22 @@ On the same canvas drag **Done** on the first box to **Input** on the second. **
 
 The **RUN** button on a box tests that box alone, ignoring its incoming and outgoing control wires. Drag a connection off its input to disconnect it. Try connected-workflows.relay.json and switch YES to NO.
 
+## Bilingual speech without an account
+
+Install **Kokoro** for both Spanish and English. No Hugging Face account or API key is needed. With Node.js 22+ and either uv or Python 3.12 with pip installed, open a terminal in the Relay folder and run:
+
+```sh
+npm run setup:kokoro
+```
+
+This installs the Python runtime dependencies and downloads the [model and voice pack](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1) from GitHub into your user runtime folder. The installer checks both files against SHA-256 digests. Both languages are included. Restart Relay, reload the browser and choose **Audio models → Kokoro**.
+
+1. Connect the agent to Chat Output and also to Clean Markdown → Kokoro → Play Audio.
+2. Select Kokoro in the Inspector and choose **Speech language** and **Voice**. Spanish includes Dora, Alex and Santa. Tell the agent to respond in the selected language. Speech synthesis does not translate replies.
+3. Enable **Speak replies** in Chat. Each workflow saves its voice. New Kokoro and Phonon nodes remember the last selection for their model in this browser. Phonon remains English-only. Install just Kokoro if you want one model.
+
+Empty and silent recordings skip transcription and downstream chat actions. A short energy check ignores quiet frames and isolated clicks. Ambient noise can still trigger transcription. Whisper also uses its built-in voice activity filter.
+
 ## Cohere Transcribe 2 Nano
 
 Connect **Microphone** or **File** (File path mode) → **Audio models → Cohere Transcribe 2 Nano** → **Chat Input** or **Preview**. Leave Audio language blank for detection or specify a language such as `en` or `es`. This adapter returns plain text. Use Whisper for translation or SRT.
@@ -331,18 +347,23 @@ Conversations stay in this browser by project filename. Clear removes the curren
 
 The voice chat demo uses **Audio models → Phonon** for local English speech. Keep the agent connected directly to Chat Output for formatted replies. Wire a second branch through **Inputs → Clean Markdown → Phonon → Play Audio**. Clean Markdown outputs plain text, keeping link labels, image descriptions and code content. It also works with Piper, Preview and Save result. Streaming Phonon cleans completed sentences as they arrive. Long or incomplete Markdown may wait until the response ends. Choose a voice in the Inspector. Everly is the default. The CPU process exits after generating each WAV. The latest WAV replaces the previous one for this workflow and node.
 
-To install Phonon on another Linux machine, run these commands from the project directory and restart Relay. This caches the English model and all five voices for offline use.
+### Install English and Spanish voices
+
+From the Relay folder with Node.js 22+ and either uv or Python 3.12 with pip, run the commands below. Each command is independent. The first download needs internet access. Neither installer requires a Hugging Face account.
 
 ```sh
-runtime="$(node --input-type=module -e 'import {paths} from "./paths.mjs"; console.log(paths.runtimes)')/phonon"
-python3 -m venv "$runtime"
-"$runtime"/bin/pip install ptts==0.10.0
-for voice in Everly Easton Harper Hadley Micah; do
-  HF_HOME="$runtime/hf" "$runtime"/bin/ptts --lang en --voice "$voice" "Hello." -o "$runtime"/sample.wav
-done
+npm run setup:phonon
+npm run setup:kitten
 ```
 
-For Spanish, replace Phonon with **Piper TTS**. Choose English (Lessac) or Spanish (DaveFX) in the Piper Inspector to match the reply language. In Chat, **Speak replies** defaults to on. Unchecking it stops playback and skips speech generation on later turns. The preference is stored in this browser per project. Chat speaks automatically after Send or Stop. Stop speaking interrupts the reply without changing the preference. Starting another recording stops the previous reply.
+- **Phonon** installs the English 31M model and caches all 20 voices from the [voice catalogue](https://huggingface.co/gradium/phonon-voices). Rerun the command to add UK voices to an existing installation. The dropdown marks each accent as UK or US.
+  - **UK** — Alfie, Bryony, Edwin, Elodie-Rose, Freya, Hugh, Imogen, Lottie, Maeve, Pippa, Reuben, Spencer, Teddy, Tilly and Toby.
+  - **US** — Everly, Easton, Harper, Hadley and Micah.
+- **Kitten Pico · Spanish** installs just the [Spanish INT8 model and voices](https://huggingface.co/KittenML/kitten-tts-2-pico) for CPU inference. Choose Sofía, Elena, Pablo or Mateo. No English Kitten weights or PyTorch are needed.
+
+Restart Relay and refresh the browser. Under **Audio models**, choose the node for your language and select **Inspector → Voice**. Connect the agent to Chat Output and also to **Clean Markdown → speech node → Play Audio**. Ask the agent to respond in the selected language. Each workflow keeps its voice and newly added nodes remember your last choice per model in the same browser.
+
+In Chat, **Speak replies** defaults to on. Unchecking it stops playback and skips speech generation on later turns. The preference is stored in this browser per project. Chat speaks automatically after Send or Stop. Stop speaking interrupts the reply without changing the preference. Starting another recording stops the previous reply.
 
 Each Piper node replaces one WAV under `.relay/recordings` per workflow name. Use Save result to keep a separate copy. Piper exits after each reply. For a fresh installation on Linux, run these commands from the Relay folder and restart Relay.
 
@@ -360,7 +381,7 @@ python3 -m venv "$runtime"
 - When checked, the agent receives the Conversation History transcript on the first turn, then resumes its own session with each new prompt. The history count limits the initial transcript, not the agent’s later native history. The agent handles compaction. Turning reuse off uses ephemeral chat turns with the connected Conversation History input. Turning it back on resumes the previous saved session. Use New chat to start fresh.
 - Each browser conversation has its own ID. Relay keeps separate agent IDs per node, model, instructions and workspace access under `.relay/sessions`. The separate **Shared Pi memory** checkbox allows the memory tool in Pi chats to read and write Pi’s regular database, including from new chats. With it off, Relay sets MEMORY_DB to a session-specific file or an in-memory store for ephemeral turns. Switching databases does not copy memories or remove content already present in the conversation. This setting only applies to Pi chat runs. Codex stores its native threads through the local Codex CLI. Clearing the browser chat disconnects the session and leaves native files on disk.
 - Chat uses Pi JSON events or Codex CLI app-server over stdio. Non-chat runs still use one-shot Pi or Codex exec. Strata Direct uses streamed chat completions for plain Chat Output and requests KV reuse for Conversation History prompts. The server may evict cached tokens. Reusing an agent session preserves context across restarts but cannot keep an unloaded model’s KV cache.
-- For live speech, connect the same plain-text agent directly to Chat Output and Phonon → Play Audio. Keep the speech nodes outside groups and loops. With Speak replies enabled, complete sentences are synthesized in order during generation. The final WAV is assembled from those segments. Muting or stopping clears queued playback. Structured and transformed outputs wait for the full result.
+- For live speech, connect the same plain-text agent directly to Chat Output and to Phonon, Kitten Pico or Kokoro → Play Audio. You can insert Clean Markdown between the agent and the speech node without losing streaming. Keep the speech nodes outside groups and loops. With Speak replies enabled, complete sentences are synthesized in order during generation. Relay tracks Codex messages separately so a progress update before the answer does not cause the answer to play twice. The final WAV is assembled from those segments. Muting or stopping clears queued playback. Structured and transformed outputs wait for the full result.
 
 ### Bash
 

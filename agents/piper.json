@@ -7,6 +7,6 @@
   "command": "{python}",
   "model": "en_US-lessac-medium",
   "voices": {"en_US-lessac-medium":"English · Lessac", "es_ES-davefx-medium":"Spanish · DaveFX"},
-  "args": ["-I", "-m", "piper", "-m", "{model}", "-f", "{output}"],
+  "args": ["-I", "-X", "utf8", "-m", "piper", "-m", "{model}", "-f", "{output}"],
   "timeoutSeconds": 120
 }
