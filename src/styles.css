@@ -287,7 +287,7 @@ h1 { font-size: 22px; line-height: 1.2; font-weight: 730; letter-spacing: -.04em
 }
 .node-text[readonly] { cursor: inherit; user-select: none; }
 .node-name:empty:has(+ .combined-text) { height: 17px; }
-.combined-text { height: calc(100% - 115px); margin-top: 64px; cursor: text; }
+.combined-text { height: calc(100% - 115px - var(--extra-ports, 0px)); margin-top: calc(64px + var(--extra-ports, 0px)); cursor: text; }
 .combined-text::placeholder { color: var(--muted); }
 .node-text[readonly]:hover { border-color: #b6acee; }
 .node-text:not([readonly]) {
@@ -566,6 +566,7 @@ h1 { font-size: 22px; line-height: 1.2; font-weight: 730; letter-spacing: -.04em
 .port.labeled:hover .port-label, .port.labeled.connected .port-label { color: var(--accent-dark); }
 .port[data-port="writeFolder"].connected .port-label { background: #e4f5ee; color: #21775f; }
 .node.selected { z-index: 1; }
+.node.wire-insert { border-color: #008764; box-shadow: 0 0 0 3px #00876444; }
 .field .browse-row { display: flex; gap: 5px; }
 .field .browse-row .secondary-button { min-height: 34px; padding: 0 8px; }
 .add-input { margin-top: 8px; min-height: 30px; padding: 0 9px; }

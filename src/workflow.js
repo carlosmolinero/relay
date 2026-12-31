@@ -22,10 +22,11 @@ export const types = {
   text: {
     name: 'Text input', group: 'Inputs', icon: 'text', color: 'blue',
     description: 'Supply a text value.',
-    help: 'Double-click to edit on the canvas. Use $input with Combine text, or add numbered inputs here for multiple values.',
+    help: 'Double-click to edit on the canvas. Use Add input to insert numbered variables such as $input_01.',
     defaults: { text: '', values: {} },
   },
   bash: {
+    enabled:false,
     name:'Bash', group:'Tools', icon:'terminal', color:'peach',
     description:'Run a script and return stdout.',
     help:'Runs locally in the Relay directory with your account permissions. Review shared scripts before running. Connected text is passed literally on stdin. Use cat to read it, or pipe it through a command like tr. The output is stdout.',
@@ -81,6 +82,7 @@ export const types = {
     defaults: { path: '' },
   },
   combine: {
+    enabled:false, // Legacy graphs only.
     name: 'Combine text', group: 'Inputs', icon: 'braces', color: 'violet',
     description: 'Replace $input in text.',
     help: 'Connect text containing $input to Template. Connect the text to insert to Replacement. The result updates as you type.',
@@ -95,8 +97,8 @@ export const types = {
   join: {
     name: 'Join text', group: 'Inputs', icon: 'paragraphs', color: 'violet',
     description: 'Append a new paragraph.',
-    help: 'Connect the opening text to First and the next paragraph to Second. The output updates as you type, with one blank line between them.',
-    defaults: {},
+    help: 'Connect text in order. Add inputs in the Inspector to join more paragraphs with one blank line between them.',
+    defaults: { inputCount: 2 },
   },
   foreach: {
     name: 'For Each', group: 'Logic', icon: 'workflow', color: 'violet',
@@ -179,7 +181,11 @@ export function inputs(node) {
     case 'audio-cli': return ['audio'];
     case 'text': return variables(node.config.text);
     case 'combine': return ['template', 'replacement'];
-    case 'join': return ['first', 'second'];
+    case 'join': {
+      const count=node.config?.inputCount ?? 2;
+      if (!Number.isInteger(count) || count<2 || count>99) throw Error('Join text requires 2–99 inputs.');
+      return ['first','second',...Array.from({length:count-2},(_,i)=>'paragraph_'+(i+3))];
+    }
     case 'file': return ['path', 'folder'];
     case 'collect': return ['value', 'onlyIf'];
     case 'foreach':
@@ -205,6 +211,7 @@ export function portLabel(port) {
   if (port === 'condition') return 'Only if';
   if (port === 'onlyIf') return 'Only if';
   if (port === 'path') return 'Path';
+  if (port.startsWith('paragraph_')) return 'Input '+port.slice(10);
   if (port === 'first') return 'First';
   if (port === 'second') return 'Second';
   if (port === 'writeFolder') return 'Write folder';
@@ -245,6 +252,7 @@ export function nodeHeight(node) {
   if (node.type === 'file' || node.type === 'collect') return 144;
   if (node.type === 'foreach') return 76 + 28 * loopPorts(node).length;
   if (node.type === 'branch') return 76 + 28 * node.config.responses.length;
+  if (node.type==='join') return 252+26*(inputs(node).length-2);
   if (isComputedText(node)) return 252;
   if (node.type === 'text') return Math.max(176, 24 + inputs(node).length * 20);
   if (node.type === 'preview') return 306;
@@ -333,6 +341,45 @@ export function connectionError(workflow, source, target, input) {
   return workflow.edges.some(isControl) ? orderError(workflow, {source,target,input}) : '';
 }
 
+// Edit a candidate graph first. Loading a project still rejects duplicate wires.
+export function planConnection(project, next, moving) {
+  const edges=project.edges.filter(e=>e.id!==moving?.id &&
+    !(e.target===next.target && e.input===next.input));
+  const error=connectionError({...project,edges},next.source,next.target,next.input);
+  if (error) return {error};
+  if (edges.length>=1000) return {error:'This project has reached its connection limit.'};
+  return {edges:[...edges,next]};
+}
+
+export function insertOnWire(project, edge, node, newId) {
+  if (!edge || isControl(edge) || project.edges.length>=1000 ||
+      edge.source===node.id || edge.target===node.id || !hasOutput(node) ||
+      ['branch','foreach'].includes(node.type) || types[node.type]?.enabled===false ||
+      types[node.type]?.missing) return;
+  const source=project.nodes.find(n=>n.id===edge.source);
+  const target=project.nodes.find(n=>n.id===edge.target);
+  if (!source || !target) return;
+  const free=inputs(node).filter(port=>!project.edges.some(e=>e.target===node.id && e.input===port));
+  // Never pick a secondary setting (system instructions, write access, etc.)
+  // just because the main input is already wired.
+  const ordered=['join','text'].includes(node.type) || isGate(node.type);
+  const primary=ordered ? free[0] : inputs(node)[0];
+  if (!free.includes(primary)) return;
+  const accepts=(from,to,port)=>{
+    if (port==='folder') return from.type==='folder';
+    if (to.type==='playback') return types[from.type]?.driver==='tts-cli' || from.type==='file' || from.type==='save';
+    if (port==='audio') return ['microphone','file','save'].includes(from.type) || types[from.type]?.driver==='tts-cli';
+    return true;
+  };
+  if (!accepts(source,node,primary) || !accepts(node,target,edge.input)) return;
+  const edges=project.edges.filter(e=>e.id!==edge.id);
+  if (connectionError({...project,edges},edge.source,node.id,primary)) return;
+  edges.push({...edge,target:node.id,input:primary});
+  if (connectionError({...project,edges},node.id,edge.target,edge.input)) return;
+  edges.push({id:newId,source:node.id,target:edge.target,input:edge.input});
+  return edges;
+}
+
 // A loop is one scheduling unit. A completion wire waits for all its source units.
 export function orderError(project, extra) {
   const edges = extra ? [...project.edges, extra] : project.edges;
@@ -367,7 +414,7 @@ export function nodeSummary({ type, config }) {
   if (profile.missing) return 'Missing · '+type;
   if (profile.problem) return profile.enabled ? 'Needs setup' : 'Disabled';
   switch (profile.driver ?? type) {
-    case 'bash': return config.script.trim().split('\n')[0] || 'Enter a Bash script';
+    case 'bash': return !profile.enabled ? 'Bash disabled' : config.script.trim().split('\n')[0] || 'Enter a Bash script';
     case 'chat': return 'Chat, voice or Run';
     case 'reply': return 'Send to conversation';
     case 'memory': return config.limit + ' recent messages';
@@ -396,12 +443,15 @@ export function asText(value) {
   return typeof value.path === 'string' ? value.path : JSON.stringify(value);
 }
 
-export function joinText(input) {
-  if (input.first === undefined) throw new Error('Connect text to First.');
-  if (input.second === undefined) throw new Error('Connect text to Second.');
-  const first = asText(input.first).replace(/[\r\n]+$/, '');
-  const second = asText(input.second).replace(/^[\r\n]+/, '');
-  const result = first && second ? first + '\n\n' + second : first || second;
+export function joinText(input,config={}) {
+  const ports=inputs({type:'join',config});
+  const result=ports.map((port,index)=>{
+    if (input[port]===undefined) throw new Error('Connect text to '+portLabel(port)+'.');
+    let text=asText(input[port]);
+    if (index>0) text=text.replace(/^[\r\n]+/,'');
+    if (index<ports.length-1) text=text.replace(/[\r\n]+$/,'');
+    return text;
+  }).filter(Boolean).join('\n\n');
   if (result.length > 1024 * 1024) throw new Error('Joined text exceeds 1,048,576 characters.');
   return result;
 }
@@ -411,7 +461,7 @@ export function evaluateText(node, input) {
     if (input.value === undefined) throw Error('Connect Markdown to Value.');
     return cleanMarkdown(asText(input.value));
   }
-  if (node.type === 'join') return joinText(input);
+  if (node.type === 'join') return joinText(input,node.config);
   if (node.type === 'combine') return combineText(input);
   return renderText(node.config, input);
 }

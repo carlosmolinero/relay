@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import {saveRecording} from './recordings.mjs';
 import {readFile} from 'node:fs/promises';
 import { listProjects, projectVersion, readProject, saveProject } from './projects.mjs';
-import { setupPreference, managerList, manageDefinition, catalog, errors, definitions } from './agents.mjs';
+import { bashAvailable, bashEnabled, setBashPermission, setupPreference, managerList, manageDefinition, catalog, errors, definitions } from './agents.mjs';
 import { readWave, imageType, executeWorkflow, listDirectory, selectPath, validateProject } from './runners.mjs';
 
 const notice=await readFile(new URL('./DISCLAIMER.txt',import.meta.url),'utf8');
@@ -95,8 +95,13 @@ const server = createServer(async (request, response) => {
         const change=await requestJson(request);
         if (running) throw Error('Wait for the current workflow to finish.');
         respond(response,200,manageDefinition(change));
+      } else if (route === 'POST /api/bash-permission') {
+        if (request.headers.origin!==origin) throw Error('Open Settings through Relay.');
+        const permission=await requestJson(request);
+        if (running) throw Error('Wait for the current workflow to finish.');
+        respond(response,200,setBashPermission(permission));
       } else if (route === 'GET /api/agents') {
-        respond(response, 200, { catalog, errors });
+        respond(response, 200, { catalog, errors, bashAvailable:bashAvailable(), bashEnabled:bashEnabled() });
       } else if (route === 'GET /api/projects') {
         respond(response, 200, await listProjects(root));
       } else if (route === 'GET /api/project') {

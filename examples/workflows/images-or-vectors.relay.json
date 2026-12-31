@@ -7,10 +7,10 @@
       "type": "text",
       "name": "Question",
       "isInput": true,
-      "x": -228,
-      "y": -128,
+      "x": 32,
+      "y": 67,
       "config": {
-        "text": "can you classify the files in the folder? $input\n\nOne entry per file\nfields: \nname_file\ntype: vector|image|other",
+        "text": "can you classify the files in the folder? $input_01\n\nOne entry per file\nfields: \nname_file\ntype: vector|image|other",
         "values": {}
       }
     },
@@ -52,15 +52,6 @@
       "config": {
         "path": "examples/workflows"
       }
-    },
-    {
-      "id": "4958fcbb-68cb-41be-add2-0135cf539378",
-      "type": "combine",
-      "name": "Combine text",
-      "isInput": false,
-      "x": 32,
-      "y": 67,
-      "config": {}
     },
     {
       "id": "loop-foreach",
@@ -142,20 +133,14 @@
       "input": "value"
     },
     {
-      "id": "d54fb5a3-47a5-4366-8dbf-534e3d9cb93d",
-      "source": "n0",
-      "target": "4958fcbb-68cb-41be-add2-0135cf539378",
-      "input": "template"
-    },
-    {
       "id": "df0b8f79-ea1f-472a-bfc2-e2c627b07e52",
       "source": "3f8dbb14-44c3-47f2-bad0-67e055c2a8d5",
-      "target": "4958fcbb-68cb-41be-add2-0135cf539378",
-      "input": "replacement"
+      "target": "n0",
+      "input": "input_01"
     },
     {
       "id": "db8d8646-8774-457a-b31e-bf5ac2306e2d",
-      "source": "4958fcbb-68cb-41be-add2-0135cf539378",
+      "source": "n0",
       "target": "n1",
       "input": "prompt"
     },

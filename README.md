@@ -200,11 +200,11 @@ Bookmark the project URL ending in `#form` to open it directly in this view. The
 
 ## Nodes
 
-Add nodes from the library. Drag from a node's right-hand output port to a left-hand input port, or click the output and then the input. Drag an existing wire or its input end to another input to reconnect it. Drop it on empty canvas to disconnect, or press Escape to cancel.
+Add nodes from the library. Drag from a node's right-hand output port to a left-hand input port, or click the output and then the input. Connecting to an occupied input replaces its wire if the new connection is valid. Drag a compatible node from the canvas or library over a data wire. When the wire turns green, release to insert the node. Join text uses the first free paragraph input. Choose outputs manually for Branch and For Each. Drag an existing wire or its input end to another input to reconnect it. Drop it on empty canvas to disconnect, or press Escape to cancel.
 
 - **Text input** shows the text on the canvas. Double-click to edit, then click away or press Escape to finish. Edits save automatically. For multiple substitutions, use **Add input** in the inspector or type `$input_01` through `$input_99`. Each distinct variable creates a port. A connected value takes precedence over its fallback.
-- **Join text** appends **Second** after **First** with one blank line between paragraphs. The live preview and single output contain the same text. Chain nodes to add more paragraphs.
-- **Combine text** accepts a template on its top input and a replacement on its bottom input. For example, `Render $input` and `a room` produce `Render a room`. The read-only box updates as you type. Agent and file outputs become available after a run.
+- **Join text** starts with First and Second. Choose **Add input** in the Inspector for more paragraphs (up to 99). Connect each input in the desired order. Disconnect the final input before choosing **Remove last input**. The preview and output separate nonempty paragraphs with one blank line.
+- For substitution, use **Text input → Add input** and place the generated variable where the value belongs, for example `Render $input_01`. Existing Combine text nodes still work in older projects.
 - **File** and **Folder** nodes have a local picker. Paths inside the project are saved relative to the project. File outputs the absolute path as a plain string by default, including for images. Choose Read as text for UTF-8 contents. Connect a folder to Codex's **Context** port to use it as the working directory.
 - **Codex** uses your local CLI sign-in and configuration. Connect a **Folder** to **Write folder** to run Codex with workspace write access in that directory. A different folder connected to **Context** is then passed as a reference path. Disconnect **Write folder** to restore the saved **Workspace access** setting (read only by default) and use the Context folder or project directory as the working directory. For Blender or another MCP integration, connect the MCP server to Codex and name its tool or task in the prompt. Choose **Output type** in the Inspector. **Text** returns the final reply by default. **File** and **Image** require write access and return one local file in that workspace. Connect **Image** to **Preview** for inline PNG, JPEG, GIF or WebP up to 20 MB. Codex must return the absolute path alone, which Relay requests automatically.
   - **Inspector → Permissions → Web search** selects Disabled, Cached (default) or Live. Try Live for a public URL. Search cannot guarantee that a site is accessible.
@@ -219,7 +219,7 @@ Add nodes from the library. Drag from a node's right-hand output port to a left-
 
 Relay checks local server health before use. It leaves existing services running. For each run it tracks the server processes it starts and releases each after its last scheduled use, including failed or skipped steps. This covers the Strata models, the MOSS service and the configured summarizer and embedder. A sub-workflow counts only its own scheduled steps. Closing the running editor cancels the request if the browser disconnects. Normal server shutdown also triggers cleanup. A forced kill of Relay itself or a separate service started independently by a tool can bypass cleanup.
 
-For an image workflow, choose **Ideogram 4.6** or **MOSS Turbo** from **Image models**. Connect **Text input** or **Combine text** to the model's first input, then connect its output to **Preview**, **Save result**, or both. Set the pixel dimensions and seed in the inspector, or connect Text input nodes to the Width, Height, and Seed ports. Width and height must be multiples of 16 with a total of at most 1,048,576 pixels.
+For an image workflow, choose **Ideogram 4.6** or **MOSS Turbo** from **Image models**. Connect **Text input** or **Join text** to the model's first input, then connect its output to **Preview**, **Save result**, or both. Set the pixel dimensions and seed in the inspector, or connect Text input nodes to the Width, Height, and Seed ports. Width and height must be multiples of 16 with a total of at most 1,048,576 pixels.
 
 The starter workflow renders a sample prompt using local inputs. It runs without a model.
 
@@ -321,7 +321,7 @@ The latest take is saved by relative path in the project. Each microphone keeps 
 
 Open **Voice and text chat** and select **Chat**. Enter sends a typed message and Shift+Enter adds a line. To speak, press Record and then Stop. With an empty chat message, press Space once to start recording and again to stop and run. Any draft text disables the shortcut until you clear or send it. Microphone runs Whisper and sends its transcript to Chat Input’s **External text** port. Typed messages start at Chat Input and bypass transcription. Any text source can replace Whisper.
 
-Wire Chat Input → agent Prompt → Chat Output. Connect a Text input, Join text, Combine text, a file in Read as text mode or another text-producing node to **System instructions**. Strata Direct uses a system message, Pi appends to its system prompt, and Codex uses developer instructions. Generic text CLI agents receive a labeled prefix on stdin. Changed instructions select a separate native session.
+Wire Chat Input → agent Prompt → Chat Output. Connect a Text input, Join text, a file in Read as text mode or another text-producing node to **System instructions**. Strata Direct uses a system message, Pi appends to its system prompt, and Codex uses developer instructions. Generic text CLI agents receive a labeled prefix on stdin. Changed instructions select a separate native session.
 
 For stateless calls, add Conversation History between Chat Input and Prompt. Instructions wired directly to an agent take precedence over those inherited from Conversation History. Older System Instructions nodes open as editable Text inputs. Add Ask User to pause for a typed answer and send that answer to Branch or another step. Use **Attach file** or **Attach folder** below the Chat message box as many times as needed. Click a selected path to remove it. Relay sends validated absolute paths with your message. Agents with file tools can read them within their existing permissions. Strata vision also receives attached images. Replies render Markdown, code, tables and LaTeX equations locally.
 
@@ -364,7 +364,9 @@ python3 -m venv "$runtime"
 
 ### Bash
 
-Open **Bash example** or wire Text → Tools → Bash → Preview. Enter the script in the Inspector. It runs under your local account from the Relay directory. Review scripts in shared workflows before running them.
+Bash is hidden and blocked by default. Windows and systems without executable `/bin/bash` also hide the enable option. Existing Bash nodes remain visible in saved workflows for review. In **Settings → Bash execution → Enable Bash**, read the warning, type `ENABLE BASH`, and choose **Accept and enable Bash**. Close Settings to refresh the library. Scripts can execute programs and change or delete files your account can access. Consent is stored in the local agent settings directory and applies to all workflows, including imported ones. Choose **Disable Bash** to revoke it. An imported workflow cannot grant permission.
+
+After enabling Bash, run `npm run examples` to copy **Bash example**, or wire Text → Tools → Bash → Preview. Enter the script in the Inspector. It runs under your local account from the Relay directory. Review scripts in shared workflows before running them.
 
 The **stdin** port passes one literal UTF-8 string without adding a newline. Without a wire it sends empty input. For several values, compose them upstream using Join Text or Combine Text. The default script is `cat`. For uppercase text, try this script.
 

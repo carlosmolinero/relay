@@ -1,6 +1,6 @@
 import {paths} from './paths.mjs';
 import {enginesDir,localEngines,modelConfig,validateEngine,validKey} from './engines.mjs';
-import {mkdirSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
+import {mkdirSync,rmdirSync,lstatSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -359,4 +359,27 @@ export function setupPreference(id) {
     renameSync(tmp,preference);
   } finally { if (existsSync(tmp)) unlinkSync(tmp); }
   return {id};
+}
+
+// Machine-only consent. Never accept execution permission from project JSON.
+// A directory marker cannot be created by a workflow's Save Result file output.
+const bashConsent=join(setupDirectory,'bash-consent-v1');
+export function bashAvailable(platform=process.platform) {
+  return platform!=='win32' && !!executable('/bin/bash');
+}
+export function bashEnabled() {
+  if (!bashAvailable()) return false;
+  try { return lstatSync(bashConsent).isDirectory(); }
+  catch { return false; }
+}
+
+export function setBashPermission({enabled,confirmation}) {
+  if (enabled===false) {
+    if (existsSync(bashConsent)) rmdirSync(bashConsent);
+  } else {
+    if (!bashAvailable()) throw Error('Bash execution requires a Unix system with /bin/bash.');
+    if (enabled!==true || confirmation!=='ENABLE BASH') throw Error('Type ENABLE BASH to accept the execution warning.');
+    mkdirSync(bashConsent,{recursive:true,mode:0o700});
+  }
+  return {bashEnabled:bashEnabled()};
 }
