@@ -19,7 +19,7 @@ import { realpath, stat, readdir, readFile, copyFile, link, rm, writeFile, mkdir
 import { setTimeout as delay } from 'node:timers/promises';
 import { isControl, isGate, evaluateGate, loopRegions, loopArray, loopValue, loopPorts, asText, evaluateText, types, connectionError, groupPlan } from './src/workflow.js';
 
-import { definitions, formatArgs, pathEnv } from './agents.mjs';
+import { bashAvailable, bashEnabled, definitions, formatArgs, pathEnv } from './agents.mjs';
 const maxText = 128 * 1024;
 
 export function validateProject(project) {
@@ -62,7 +62,10 @@ export function validateProject(project) {
     const config = {};
     for (const [key, fallback] of Object.entries(types[node.type].defaults)) {
       const value = node.config[key] ?? fallback;
-      if (['reuseSession','sharedPiMemory','internetAccess','browserAutomation'].includes(key)) config[key] = value === true;
+      if (key==='inputCount' && node.type==='join') {
+        if (!Number.isInteger(value) || value<2 || value>99) throw Error('Join text requires 2–99 inputs.');
+        config.inputCount=value;
+      } else if (['reuseSession','sharedPiMemory','internetAccess','browserAutomation'].includes(key)) config[key] = value === true;
       else if (key === 'fields') config.fields = Array.isArray(value) && !value.length ? [] : responseList(value);
       else if (key === 'responses') config.responses = responseList(value);
       else if (key === 'timeoutSeconds' || key === 'startupTimeoutSeconds') {
@@ -188,6 +191,8 @@ function runProcess(command, args, { cwd, stdin, timeout = 600000, signal, env =
 
 // The script is project configuration. Never interpolate upstream data into it.
 async function runBash(config,stdin,cwd,signal) {
+  if (!bashAvailable()) throw Error('Bash is unavailable on this computer.');
+  if (!bashEnabled()) throw Error('Bash execution is disabled. Review Settings → Bash execution before running scripts.');
   const script=config.script;
   if (!script.trim()) throw new Error('Enter a Bash script in the Inspector.');
   if (script.includes('\0') || Buffer.byteLength(script)>=131072) throw new Error('Bash script must be under 128 KiB without NUL characters.');

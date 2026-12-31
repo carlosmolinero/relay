@@ -62,3 +62,22 @@ test('File outputs a plain absolute path to Preview and Combine text, including 
   graph.nodes[0].config.mode = 'text';
   assert.equal((await executeWorkflow(graph, '.')).steps[0].output, await readFile(file,'utf8'));
 });
+
+test('Join text retains extra ports and follows input order after saving',async()=>{
+  const count=4;
+  const join={type:'join',id:'join',config:{inputCount:count}};
+  const ports=inputs(join);
+  assert.deepEqual(ports,['first','second','paragraph_3','paragraph_4']);
+  const graph={name:'Extra paragraphs',description:'',
+    nodes:[join,...ports.map(id=>({type:'text',id,config:{text:id}}))].map(n=>({...n,x:0,y:0,name:''})),
+    edges:ports.map(id=>({id,source:id,target:'join',input:id})).reverse()};
+  const saved=validateProject(JSON.parse(JSON.stringify(validateProject(graph))));
+  const result=await executeWorkflow(saved,process.cwd());
+  assert.equal(result.steps.at(-1).output,ports.join('\n\n'));
+  join.config.inputCount=3;
+  assert.throws(()=>validateProject(graph),/Invalid connection/);
+  for(const n of [1,100,2.5,'4']) {
+    join.config.inputCount=n;
+    assert.throws(()=>validateProject(graph),/Join text/);
+  }
+});

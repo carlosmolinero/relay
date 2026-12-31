@@ -1,6 +1,6 @@
 import {installManager} from './manager.js';
 import {formatReply} from './chat-format.js';
-import { transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, connectionError, isComputedText, evaluateText, groupPlan } from './workflow.js';
+import { transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, planConnection, insertOnWire, isComputedText, evaluateText, groupPlan } from './workflow.js';
 
 const glyphs = {
   chat: '<path d="M4 4h16v13H9l-5 4Z M8 9h8m-8 4h5"/>',
@@ -73,6 +73,7 @@ let panMode = false;
 let fitOnResize = true;
 let view = { x: 0, y: 0, zoom: 1 };
 let edgePaths = new Map();
+let libraryWire, libraryNode;
 let toastTimer;
 let saveTimer;
 let saveQueue = Promise.resolve();
@@ -266,7 +267,7 @@ function portY(node, side, port) {
   if (node.type === 'collect' && side === 'input') return port === 'value' ? 100 : 126;
   if (node.type === 'file' && side === 'input') return port === 'path' ? 100 : 126;
   if (['branch','foreach'].includes(node.type) && side === 'output') return 76 + 28 * Number(port);
-  if (isComputedText(node) && side === 'input') return port === inputs(node)[0] ? 82 : 108;
+  if (isComputedText(node) && side === 'input') return 82 + 26 * inputs(node).indexOf(port);
   const ports = side === 'input' ? inputs(node) : ['result'];
   return nodeHeight(node) / 2 + (ports.indexOf(port) - (ports.length - 1) / 2) * 20;
 }
@@ -536,7 +537,8 @@ function nodeContent(node) {
   if (node.type === 'preview') return '<div class="node-preview" aria-live="polite"></div>';
   if (isComputedText(node)) {
     const label = node.type === 'cleanMarkdown' ? 'Plain text' : node.type === 'join' ? 'Joined text' : 'Combined text';
-    return '<textarea class="combined-text" readonly aria-label="' + label + '"></textarea>';
+    const extra=node.type==='join' ? (inputs(node).length-2)*26 : 0;
+    return '<textarea class="combined-text" style="--extra-ports:'+extra+'px" readonly aria-label="' + label + '"></textarea>';
   }
   const summary = escape(displaySummary(node));
   return '<div class="node-summary" title="' + summary + '">' + summary + '</div>';
@@ -922,6 +924,7 @@ function addNode(type, point) {
   }
   setTab('editor');
   const definition = types[type];
+  if (!definition || definition.enabled===false) return;
   const node = {
     id: crypto.randomUUID(), type, name: definition.name, isInput: false,
     x: 0, y: 0, config: structuredClone(definition.defaults),
@@ -950,6 +953,10 @@ function addNode(type, point) {
   node.x = clampCoordinate(node.x);
   node.y = clampCoordinate(node.y);
   project.nodes.push(node);
+  if (point) {
+    const plan=insertionAt(node,toScreen(point));
+    if (plan) project.edges=plan.edges;
+  }
   if (!point) revealBounds(nodeRect(node));
   selectNode(node.id, true);
   renderNodes();
@@ -1032,7 +1039,14 @@ function renderSettings(node) {
   const config = node.config;
   const profile = types[node.type];
   switch (profile.driver ?? node.type) {
-    case 'bash': return field('Bash script','script',config.script,{rows:9,code:true,max:32768}) +
+    case 'join': {
+      const ports=inputs(node);
+      const wired=project.edges.some(e=>e.target===node.id && e.input===ports.at(-1));
+      return '<p class="detail-help">'+ports.length+' inputs · one paragraph per input</p>'+
+        '<button type="button" class="secondary-button add-input" data-join-count="1"'+(ports.length>=99?' disabled':'')+'>'+inlineIcon('plus')+'Add input</button>'+
+        (ports.length>2 ? '<button type="button" class="secondary-button" data-join-count="-1"'+(wired?' disabled title="Disconnect the last input first"':'')+'>Remove last input</button>' : '');
+    }
+    case 'bash': return (profile.enabled?'':!profile.available?'<p class="detail-help">Bash is unavailable on this computer. This script cannot run.</p>':'<p class="detail-help">Bash is disabled. Open Settings → Bash execution to review permissions.</p>') + field('Bash script','script',config.script,{rows:9,code:true,max:32768}) +
       '<p class="detail-help">For example, <code>tr a-z A-Z</code> converts the incoming text to uppercase. Use <code>input=$(cat)</code> to read it into a variable.</p>';
     case 'memory': return field('Previous messages (0–100)', 'limit', config.limit);
     case 'chat': return config.runMessage ? field('Legacy opening message','runMessage',config.runMessage,{rows:3}) : '';
@@ -1406,6 +1420,17 @@ $('inspector-body').addEventListener('click', event => {
     changed();
     return;
   }
+  const joinButton=event.target.closest('[data-join-count]');
+  if (joinButton) {
+    const node=nodeById(selectedNode);
+    if (node?.type!=='join' || joinButton.disabled) return;
+    node.config.inputCount=inputs(node).length+Number(joinButton.dataset.joinCount);
+    renderNodes();
+    renderInspector();
+    draw();
+    changed();
+    return;
+  }
   if (event.target.closest('[data-add-input]')) {
     const node = nodeById(selectedNode);
     const used = new Set(inputs(node));
@@ -1559,6 +1584,10 @@ function draw() {
       edgeContext.lineWidth = Math.max(2, 2.8 * view.zoom);
       edgeContext.strokeStyle = active ? '#5b48e9' : visited ? '#269878' : '#8874dc';
     }
+    if (edge.id===(gesture?.insertion?.id ?? libraryWire)) {
+      edgeContext.strokeStyle='#008764';
+      edgeContext.lineWidth=Math.max(4,4*view.zoom);
+    }
     edgeContext.stroke(path);
     if (edge.input.startsWith('input_') && end.x - start.x > 76 * view.zoom && view.zoom > .62) {
       drawEdgeLabel(portLabel(edge.input), end.x - 51 * view.zoom, end.y - 12 * view.zoom, nearby);
@@ -1638,6 +1667,28 @@ function drawMap() {
   }
 }
 
+// Use the very same screen-space Bézier paths as the canvas. Prefer the
+// pointer, then the node centre when the user grabbed the title bar.
+function insertionAt(node,point) {
+  if (!inputs(node).length || !hasOutput(node)) return;
+  const graph=project.nodes.includes(node) ? project : {...project,nodes:[...project.nodes,node]};
+  const centre=toScreen({x:node.x+nodeWidth(node)/2,y:node.y+nodeHeight(node)/2});
+  const candidates=project.edges.filter(e=>e.source!==node.id && e.target!==node.id &&
+    !isControl(e) && edgePaths.has(e.id)).reverse();
+  edgeContext.save();
+  edgeContext.resetTransform();
+  try {
+    for (const [at,radius] of [[point,10],[centre,Math.max(8,Math.min(38,nodeHeight(node)*.35)*view.zoom)]]) {
+      edgeContext.lineWidth=radius*2;
+      for (const edge of candidates) {
+        if (!edgeContext.isPointInStroke(edgePaths.get(edge.id),at.x,at.y)) continue;
+        const edges=insertOnWire(graph,edge,node,crypto.randomUUID());
+        if (edges) return {id:edge.id,edges};
+      }
+    }
+  } finally { edgeContext.restore(); }
+}
+
 function edgeAt(point) {
   edgeContext.save();
   edgeContext.resetTransform();
@@ -1678,20 +1729,15 @@ function useInput(element) {
     updateMarks();
     return;
   }
-  const edges = project.edges.filter(item => item !== edge);
-  const error = connectionError({ ...project, edges }, source, target, input);
+  const occupied=inputEdge(element);
+  const next = { id: edge?.id ?? occupied?.id ?? crypto.randomUUID(), source, target, input };
+  if (output !== undefined) next.output = output;
+  const {edges,error}=planConnection(project,next,edge);
   if (error) {
     showToast(error);
     updateMarks();
     return;
   }
-  if (edges.length >= 1000) {
-    showToast('This project has reached its connection limit.');
-    updateMarks();
-    return;
-  }
-  const next = { id: crypto.randomUUID(), source, target, input };
-  if (output !== undefined) next.output = output;
   const from = endpoint(source);
   const to = endpoint(target);
   if (to.type === 'foreach' && !to.config.fields.length) discoverFields(to, source);
@@ -1699,8 +1745,8 @@ function useInput(element) {
       JSON.stringify(to.config.responses) === '["YES","NO"]') {
     to.config.responses = [...from.config.responses];
   }
-  if (edge && selectedEdge === edge.id) selectedEdge = next.id;
-  project.edges = [...edges, next];
+  if (occupied && selectedEdge===occupied.id) selectedEdge=next.id;
+  project.edges=edges;
   renderNodes();
   positionGroups();
   renderInspector();
@@ -1716,7 +1762,7 @@ function dropWire(target) {
   const edge = connecting.edge;
   const node = target?.closest('.node, .group-box');
   let input = target?.closest('.port.input');
-  if (edge && node && !target.closest('.port')) {
+  if (node && !target.closest('.port')) {
     const ports = node.querySelectorAll('.port.input');
     if (ports.length === 1) input = ports[0];
     else if (ports.length > 1) showToast('Drop the wire on a specific input.');
@@ -1866,6 +1912,10 @@ window.addEventListener('pointermove', event => {
       element.style.top = node.y + 'px';
     }
     positionGroups();
+    if (gesture.kind==='node') {
+      gesture.insertion=insertionAt(gesture.node,point);
+      gesture.items[0].element.classList.toggle('wire-insert',!!gesture.insertion);
+    }
     viewport.classList.add('dragging');
   }
   draw();
@@ -1900,7 +1950,19 @@ function endGesture(event, cancelled = false) {
     if (ended.moved) changed();
     else if (!cancelled) selectNodes(ended.group.nodeIds, true, ended.group.id);
   } else if (ended.kind === 'node') {
-    if (ended.moved) changed();
+    ended.items[0].element.classList.remove('wire-insert');
+    if (ended.moved) {
+      if (!cancelled && ended.insertion && viewport.contains(target)) {
+        const plan=insertionAt(ended.node,canvasPoint(event));
+        if (plan?.id===ended.insertion.id) {
+          project.edges=plan.edges;
+          renderNodes();
+          renderInspector();
+        }
+      }
+      changed();
+      draw();
+    }
     else if (!cancelled && !target?.matches('.node-text')) selectNode(ended.node.id, true);
   }
 }
@@ -1963,24 +2025,36 @@ $('library-list').addEventListener('click', event => {
 $('library-list').addEventListener('dragstart', event => {
   const item = event.target.closest('[data-type]');
   if (!item) return;
+  libraryNode={id:crypto.randomUUID(),type:item.dataset.type,config:types[item.dataset.type].defaults};
   event.dataTransfer.setData('application/x-relay-node', item.dataset.type);
   event.dataTransfer.effectAllowed = 'copy';
 });
-$('library-list').addEventListener('dragend', () => viewport.classList.remove('drop-target'));
+function clearLibraryWire() {
+  viewport.classList.remove('drop-target');
+  if (libraryWire) { libraryWire=undefined; draw(); }
+}
+$('library-list').addEventListener('dragend', () => { libraryNode=undefined; clearLibraryWire(); });
 viewport.addEventListener('dragover', event => {
   if (!event.dataTransfer.types.includes('application/x-relay-node')) return;
   event.preventDefault();
   event.dataTransfer.dropEffect = 'copy';
   viewport.classList.add('drop-target');
+  if (libraryNode) {
+    const point=canvasPoint(event), pos=toWorld(point);
+    libraryNode.x=pos.x-nodeWidth(libraryNode)/2;
+    libraryNode.y=pos.y-nodeHeight(libraryNode)/2;
+    const id=insertionAt(libraryNode,point)?.id;
+    if (id!==libraryWire) { libraryWire=id; draw(); }
+  }
 });
 viewport.addEventListener('dragleave', event => {
-  if (!viewport.contains(event.relatedTarget)) viewport.classList.remove('drop-target');
+  if (!viewport.contains(event.relatedTarget)) clearLibraryWire();
 });
 viewport.addEventListener('drop', event => {
   const type = event.dataTransfer.getData('application/x-relay-node');
   if (!Object.hasOwn(types, type)) return;
   event.preventDefault();
-  viewport.classList.remove('drop-target');
+  clearLibraryWire();
   addNode(type, toWorld(canvasPoint(event)));
 });
 
@@ -2928,6 +3002,7 @@ document.addEventListener('keyup', event => {
 });
 window.addEventListener('blur', () => {
   if (gesture) {
+    if (gesture.kind==='node') gesture.items[0].element.classList.remove('wire-insert');
     if (gesture.items && gesture.moved) changed();
     $('marquee').hidden = true;
     viewport.classList.remove('dragging');
@@ -2974,7 +3049,9 @@ installManager({api,escape,report:showToast,
 }});
 
 async function loadCatalog() {
-  const { catalog, errors } = await api('agents');
+  const { catalog, errors, bashAvailable, bashEnabled } = await api('agents');
+  types.bash.available=bashAvailable===true;
+  types.bash.enabled=types.bash.available && bashEnabled===true;
   const next=await api(projectEndpoint);
   for (const [id,type] of Object.entries(types)) if (type.driver || type.missing) delete types[id];
   registerAgents(catalog);

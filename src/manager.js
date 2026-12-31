@@ -150,7 +150,7 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
   let settingsMode=false;
   async function settings(selected) {
     notice('');
-    const [pref,{catalog}]=await Promise.all([api('setup-agent'),api('agents')]);
+    const [pref,{catalog,bashAvailable,bashEnabled}]=await Promise.all([api('setup-agent'),api('agents')]);
     const options=catalog.filter(t=>t.enabled && !t.problem && ['text-cli','codex','strata'].includes(t.driver));
     const unavailable=pref.id && !options.some(o=>o.id===pref.id);
     body.innerHTML='<div class="manage-row"><div><strong>Agent discovery</strong><small>Find a local CLI or supply your own definition.</small></div>'+
@@ -159,6 +159,8 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
       options.map(o=>'<option value="'+escape(o.id)+'">'+escape(o.name)+' · '+escape(o.id)+'</option>').join('')+'</select></label>'+
       '<p class="manage-note">Local preference for future setup workflows. This does not change agents in existing projects or grant installation permissions.</p>'+
       '<div class="dialog-actions">'+action('set-preference','Save preference')+'</div>'+
+      (bashAvailable ? '<div class="manage-row"><div><strong>Bash execution</strong><small>'+(bashEnabled?'Enabled for all workflows on this computer':'Disabled by default')+'</small></div>'+
+      (bashEnabled?action('disable-bash','Disable Bash'):action('review-bash','Enable Bash…'))+'</div>' : '')+
       '<p class="manage-note">© 2026 Carlos Molinero · No warranty · <a href="/disclaimer" target="_blank" rel="noopener">Risk notice</a> · <a href="/LICENSE" target="_blank" rel="noopener">GNU AGPLv3</a> · <a href="/third-party" target="_blank" rel="noopener">Third-party notices</a></p>';
     $('setup-choice').value=selected ?? (unavailable?'':pref.id);
     if (unavailable) notice('Previously selected agent '+pref.id+' is unavailable.');
@@ -217,6 +219,24 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
     if (!op) return;
     const row=rows[e.target.closest('[data-row]')?.dataset.row];
     if (op==='settings') return settings();
+    if (op==='review-bash') {
+      notice('');
+      body.innerHTML='<h3>Allow Bash execution?</h3>'+
+        '<p>Bash nodes can execute scripts, read private data, and modify or delete files, including system files your account can access.</p>'+
+        '<p>This permission applies to all Relay workflows on this computer, including imported projects. Review scripts before running them. You can revoke permission in Settings.</p>'+
+        '<label class="field">Type ENABLE BASH to accept this risk<input id="bash-consent" autocomplete="off" spellcheck="false"></label>'+
+        '<div class="dialog-actions">'+action('settings','Cancel')+action('accept-bash','Accept and enable Bash',true)+'</div>';
+      $('bash-consent').focus();
+      return;
+    }
+    if (op==='accept-bash' || op==='disable-bash') {
+      const enabled=op==='accept-bash';
+      await api('bash-permission','POST',{enabled,confirmation:enabled?$('bash-consent').value:''});
+      changed=true;
+      await settings();
+      notice(enabled?'Bash enabled. Review scripts before running.':'Bash disabled.');
+      return;
+    }
     if (op==='discover') return chooseAgent();
     if (op.startsWith('find-')) return findAgent(op.slice(5));
     if (op==='custom-agent') return editor('',{name:'My agent',driver:'text-cli',command:'my-agent',args:[]});
