@@ -1,3 +1,4 @@
+import {piImage} from './pi-image.mjs';
 import {quotaReport,readQuota} from './quota.mjs';
 import {runClaude} from './claude.mjs';
 import {dockerPi} from './pi-docker.mjs';
@@ -601,6 +602,11 @@ async function requestStrata(agent, config, input, root, services, node) {
     const mime = imageType(bytes);
     if (!mime) throw new Error('Invalid image file: ' + path);
     images.push({ path: file.path, mime, bytes });
+  }
+  if(config.mode==='pi' && agent.piDocker) {
+    const state=await piImage.check();
+    services.signal.throwIfAborted();
+    if(state.status!=='ready') throw Error(state.message);
   }
   await services.start(node, agent.startupTimeout);
   if (config.mode === 'pi') {

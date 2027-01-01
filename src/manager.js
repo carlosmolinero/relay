@@ -4,6 +4,34 @@ const pretty=obj=>JSON.stringify(obj,null,2);
 const template={name:'Local model',engine:'llamacpp',model:'local-model',modelPath:'~/Models/model.gguf',port:8095};
 const engineTemplate={name:'Local server',driver:'openai-compatible',command:null,port:8095};
 
+let imageTimer, imageRequest=0;
+export async function watchPiImage(api,retry=false){
+  clearTimeout(imageTimer);
+  const request=++imageRequest;
+  const banner=$('pi-image-notice');
+  let state;
+  try {
+    state=await api('pi-image',retry?'POST':'GET');
+  } catch(error) {
+    state={status:'error',message:error.message};
+  }
+  if(request!==imageRequest) return;
+  const active=['checking','building'].includes(state.status);
+  const failure=state.status==='error';
+  const label=$('pi-image-message');
+  const check=$('pi-image-check');
+  if(label) label.textContent=state.message || 'Pi Docker is disabled.';
+  if(check){
+    check.disabled=active;
+    check.textContent=failure?'Retry':'Check now';
+  }
+  banner.hidden=!(active || failure);
+  banner.querySelector('span').textContent=failure?'Pi Docker unavailable. See Settings for details.':state.message || '';
+  banner.querySelector('button').hidden=!failure;
+  banner.querySelector('button').onclick=()=>{banner.hidden=true;};
+  if(active) imageTimer=setTimeout(()=>watchPiImage(api),1500);
+}
+
 export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
   const dialog=$('node-manager'),body=$('manager-content'),status=$('manager-status');
   let kind,rows,engines,changed,busy;
@@ -159,9 +187,13 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
       options.map(o=>'<option value="'+escape(o.id)+'">'+escape(o.name)+' · '+escape(o.id)+'</option>').join('')+'</select></label>'+
       '<p class="manage-note">Local preference for future setup workflows. This does not change agents in existing projects or grant installation permissions.</p>'+
       '<div class="dialog-actions">'+action('set-preference','Save preference')+'</div>'+
+      (catalog.some(a=>a.enabled && a.piDocker)?
+        '<div class="manage-row"><div><strong>Pi Docker · automatic updates</strong><small id="pi-image-message" role="status">Checking image…</small></div>'+
+        '<button id="pi-image-check" class="secondary-button" data-do="pi-image">Check now</button></div>':'')+
       (bashAvailable ? '<div class="manage-row"><div><strong>Bash execution</strong><small>'+(bashEnabled?'Enabled for all workflows on this computer':'Disabled by default')+'</small></div>'+
       (bashEnabled?action('disable-bash','Disable Bash'):action('review-bash','Enable Bash…'))+'</div>' : '')+
       '<p class="manage-note">© 2026 Carlos Molinero · No warranty · <a href="/disclaimer" target="_blank" rel="noopener">Risk notice</a> · <a href="/LICENSE" target="_blank" rel="noopener">GNU AGPLv3</a> · <a href="/third-party" target="_blank" rel="noopener">Third-party notices</a></p>';
+    if($('pi-image-message')) void watchPiImage(api);
     $('setup-choice').value=selected ?? (unavailable?'':pref.id);
     if (unavailable) notice('Previously selected agent '+pref.id+' is unavailable.');
   }
@@ -219,6 +251,7 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
     if (!op) return;
     const row=rows[e.target.closest('[data-row]')?.dataset.row];
     if (op==='settings') return settings();
+    if (op==='pi-image') return watchPiImage(api,true);
     if (op==='review-bash') {
       notice('');
       body.innerHTML='<h3>Allow Bash execution?</h3>'+

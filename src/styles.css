@@ -807,3 +807,6 @@ body.pending-risk > :not(#risk-screen) { display:none !important; }
 .logic-readout progress { display:block; width:100px; height:8px; margin-top:5px; accent-color:var(--accent); }
 .node:has([data-port="a"]) .logic-readout { left:44px; max-width:164px; font-size:13px; font-weight:600; }
 .port.route-port.output .port-label { max-width:110px; }
+
+#pi-image-notice { bottom: 72px; max-width: min(390px, 90vw); }
+#pi-image-notice button { margin-left: 8px; }

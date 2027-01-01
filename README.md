@@ -50,7 +50,7 @@ Omit `modelFlag` if unsupported. Relay appends that flag and a model name only w
 
 Codex, Claude Code and Antigravity use native adapters. [Gemini CLI](https://geminicli.com/docs/cli/cli-reference/) uses a plain text CLI preset. Use a directly executable program. Windows shell wrappers such as .cmd are not supported by this discovery pass.
 
-See [proposed Docker environments and guided setup](ENVIRONMENTS.md) for the architecture and future workflow designs. Docker is optional and is not invoked by this version.
+See [proposed Docker environments and guided setup](ENVIRONMENTS.md) for the architecture and future workflow designs. Docker is optional. When [Pi Docker isolation](agents/README.md#pi-isolation-with-docker) is enabled, Relay checks its image at startup and automatically builds it if missing or outdated. See **Settings → Pi Docker** for status and retry. Only run trusted checkouts, since Docker builds execute instructions from the repository.
 
 ### Claude Code
 
