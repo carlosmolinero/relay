@@ -16,6 +16,7 @@
 !/CONFIGURATION.md
 !/agents.mjs
 !/pi-docker.mjs
+!/pi-image.mjs
 !/scripts/Dockerfile.pi
 !/scripts/pi-bridge.mjs
 !/scripts/pi-tools.mjs

@@ -1,3 +1,4 @@
+import {docker,prefix,image} from './pi-image.mjs';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createInterface} from 'node:readline';
@@ -6,8 +7,6 @@ import {join,parse} from 'node:path';
 import {piChat} from './sessions.mjs';
 
 const windows=process.platform==='win32';
-const docker=windows?join(process.env.SystemRoot,'System32','wsl.exe'):'docker';
-const prefix=windows?['-d','Ubuntu','-u','root','--exec','/usr/bin/docker']:[];
 const exec=promisify(execFile);
 const ctl=(...args)=>exec(docker,[...prefix,...args],{windowsHide:true,timeout:20000});
 
@@ -143,7 +142,7 @@ export async function dockerPi(agent,config,input,prompt,images,provider,modelId
       }
     }
     deadline.throwIfAborted();
-    const child=spawn(docker,[...prefix,...flags,'relay-pi:1.12.0'],{windowsHide:true,stdio:['pipe','pipe','pipe']});
+    const child=spawn(docker,[...prefix,...flags,image],{windowsHide:true,stdio:['pipe','pipe','pipe']});
     const abort=new AbortController();
     const stop=()=>{child.stdin.destroy();child.kill();ctl('rm','-f',name).catch(()=>{});};
     deadline.addEventListener('abort',stop,{once:true});

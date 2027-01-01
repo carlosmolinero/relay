@@ -1,4 +1,4 @@
-import {installManager} from './manager.js';
+import {installManager,watchPiImage} from './manager.js';
 import {formatReply} from './chat-format.js';
 import { editRoutes, routeName, quotaPorts, quotaValue, transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, planConnection, insertOnWire, isComputedText, evaluateText, groupPlan } from './workflow.js';
 
@@ -3285,6 +3285,7 @@ async function loadCatalog() {
   const next=await api(projectEndpoint);
   for (const [id,type] of Object.entries(types)) if (type.driver || type.missing) delete types[id];
   registerAgents(catalog);
+  if(catalog.some(a=>a.enabled && a.piDocker)) void watchPiImage(api);
   if (errors.length) showToast('Check agent definitions. ' + errors.join(' '));
   project = next;
   project.groups ??= [];

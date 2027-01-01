@@ -1,3 +1,4 @@
+import {piImage} from './pi-image.mjs';
 import {createHash} from 'node:crypto';
 import {discoverAgent} from './discovery.mjs';
 import {trustRequest} from './mcp-trust.mjs';
@@ -27,6 +28,7 @@ const files = new Map([
 
 const port = Number(process.env.PORT ?? 3000);
 const root = process.cwd();
+const usesPiDocker=()=>[...definitions.values()].some(a=>a.enabled && a.driver==='strata' && a.piDocker);
 let running = null;
 let questionPending;
 let saveQueue = Promise.resolve();
@@ -80,6 +82,13 @@ const server = createServer(async (request, response) => {
         const mime = request.headers['content-type']?.split(';')[0].trim();
         const result = await saveRecording(root, searchParams.get('workflow'), searchParams.get('node'), mime, request);
         respond(response,201,result);
+      } else if (route === 'GET /api/pi-image' || route === 'POST /api/pi-image') {
+        if (!usesPiDocker()) return respond(response,200,{status:'disabled'});
+        if (request.method==='POST') {
+          if (request.headers.origin!==origin) throw Error('Use Relay Settings.');
+          void piImage.check();
+        }
+        respond(response,200,piImage.status());
       } else if (route === 'GET /api/setup-agent') {
         respond(response,200,setupPreference());
       } else if (route === 'POST /api/discover-agent' || route === 'POST /api/setup-agent') {
@@ -244,7 +253,10 @@ const server = createServer(async (request, response) => {
   } catch {
     response.writeHead(500).end('Unable to load the editor');
   }
-}).listen(port, '127.0.0.1', () => console.log('Relay is running at http://localhost:' + port));
+}).listen(port, '127.0.0.1', () => {
+  console.log('Relay is running at http://localhost:' + port);
+  if(usesPiDocker()) void piImage.check().then(state=>console.log(state.message));
+});
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
