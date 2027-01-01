@@ -12,7 +12,7 @@ import { types, registerAgents } from './src/workflow.js';
 // project JSON can supply node settings, never executable definitions.
 const bundled = fileURLToPath(new URL('./agents/', import.meta.url));
 export const pathEnv = { ...process.env, PATH: [process.env.PATH, join(homedir(), '.local/bin')].filter(Boolean).join(delimiter) };
-const drivers = ['antigravity', 'codex', 'strata', 'text-cli', 'image-cli', 'audio-cli', 'tts-cli', 'moss'];
+const drivers = ['antigravity','claude', 'codex', 'strata', 'text-cli', 'image-cli', 'audio-cli', 'tts-cli', 'moss'];
 const identifier = /^[a-z][a-z0-9_-]{0,63}$/;
 const validId = id => id !== 'prompt' && identifier.test(id) && !(id in Object.prototype);
 const nonempty = value => typeof value === 'string' && value.trim() && !value.includes('\0');
@@ -104,6 +104,7 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
     if (!record(config.launchers) || !Object.keys(config.launchers).length) throw new Error('Define at least one launcher.');
     agent.pi = expand(config.pi ?? 'pi', dir);
     agent.piServices = services(config.piServices);
+    meta.piDriveAvailable = process.platform==='win32';
     meta.piDocker = agent.piDocker = config.piDocker === true;
     agent.piDir = config.piDir ? expand(config.piDir,dir) : undefined;
     meta.warmLaunchers = Object.keys(config.launchers).filter(key=>config.launchers[key]?.keepAlive===true);
@@ -201,6 +202,8 @@ export function loadAgents(base, local, pending) {
       defaults = existsSync(standard) ? read(standard) : {};
       const localConfig = source === standard ? {} : read(override);
       const config = { ...defaults, ...localConfig };
+      if (id==='claude' && config.driver==='text-cli' && config.modelFlag==='--model' &&
+          JSON.stringify(config.args)==='["-p","--output-format","text"]') config.driver='claude';
       const origin=existsSync(standard) && !localConfig.directory ? standard : source;
       const { agent, meta } = prepare(id, modelConfig(id,config,origin,getEngine), origin, local);
       meta.engine=config.engine;
@@ -353,7 +356,7 @@ const preference=join(setupDirectory,'setup.json');
 export function setupPreference(id) {
   if (id===undefined) return {id:configAt(preference).id??''};
   const agent=definitions.get(id);
-  if (id!=='' && (!agent?.enabled || !['text-cli','codex','antigravity','strata'].includes(agent.driver) ||
+  if (id!=='' && (!agent?.enabled || !['text-cli','codex','antigravity','claude','strata'].includes(agent.driver) ||
       catalog.find(entry=>entry.id===id)?.problem)) throw Error('Choose an enabled, configured text agent.');
   mkdirSync(setupDirectory,{recursive:true});
   const tmp=join(setupDirectory,randomUUID()+'.tmp');

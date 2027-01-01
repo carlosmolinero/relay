@@ -65,3 +65,16 @@ test('Pi system instructions follow the effective write folder and read-only sta
   assert.ok(!updated.includes(first));
   for(const path of [undefined,first])assert.match(piWorkspacePrompt(path,false),/No write location is authorized/);
 });
+
+test('required Docker overrides legacy Pi memory settings for every launcher',async()=>{
+  const {registerAgents}=await import('../src/workflow.js');
+  const {validateProject}=await import('../runners.mjs');
+  registerAgents([{id:'isolated-test',name:'Isolated',driver:'strata',piDocker:true,launcher:'first',mode:'pi'}]);
+  for(const launcher of ['first','second']){
+    const node={id:'n',type:'isolated-test',name:'',x:0,y:0,config:{launcher,mode:'pi',isolatedPi:false,sharedPiMemory:true,reuseSession:true}};
+    const {config}=validateProject({name:'Test',description:'',nodes:[node],edges:[]}).nodes[0];
+    assert.equal(config.isolatedPi,true);
+    assert.equal(config.sharedPiMemory,false);
+    assert.equal(config.reuseSession,true);
+  }
+});

@@ -5,7 +5,7 @@ import {definitions,executable,managerList} from './agents.mjs';
 const presets={
   antigravity:{name:'Google Antigravity CLI',driver:'antigravity',command:'agy'},
   codex:{name:'Codex',driver:'codex',command:'codex'},
-  claude:{name:'Claude Code',driver:'text-cli',command:'claude',args:['-p','--output-format','text'],modelFlag:'--model'},
+  claude:{name:'Claude Code',driver:'claude',command:'claude'},
   gemini:{name:'Gemini CLI',driver:'text-cli',command:'gemini',args:['--output-format','text'],modelFlag:'--model'}
 };
 

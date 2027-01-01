@@ -1,3 +1,5 @@
+import {quotaReport,readQuota} from './quota.mjs';
+import {runClaude} from './claude.mjs';
 import {dockerPi} from './pi-docker.mjs';
 import {localBridge,matchesBridge} from './mcp-trust.mjs';
 import {validKey} from './engines.mjs';
@@ -19,12 +21,45 @@ import { homedir } from 'node:os';
 import { join, relative, resolve, isAbsolute, dirname, extname, basename } from 'node:path';
 import { realpath, stat, readdir, readFile, copyFile, link, rm, writeFile, mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isControl, isGate, evaluateGate, loopRegions, loopArray, loopValue, loopPorts, asText, evaluateText, types, connectionError, groupPlan } from './src/workflow.js';
+import { quotaPorts, quotaValue, transferGraph, isControl, isGate, evaluateGate, loopRegions, loopArray, loopValue, loopPorts, asText, evaluateText, types, connectionError, groupPlan } from './src/workflow.js';
 
 import { bashAvailable, bashEnabled, definitions, formatArgs, pathEnv } from './agents.mjs';
 const maxText = 128 * 1024;
 
-export function validateProject(project) {
+// Recovery is confined to import. Saving and executing still validate strictly.
+export function prepareImport(raw) {
+  if (!Array.isArray(raw?.nodes) || raw.nodes.length>200 || !Array.isArray(raw.edges) || raw.edges.length>1000)
+    throw Error('Choose a Relay workflow JSON file.');
+  const warnings=[];
+  const base={name:'Preview',description:'',groups:[],edges:[]};
+  const seen=new Set();
+  const nodes=raw.nodes.map((node,i)=>{
+    const duplicate=seen.has(node?.id);
+    seen.add(node?.id);
+    try {
+      if (duplicate) throw Error('Duplicate node ID. Connections kept on the first node.');
+      if (!node?.config || Array.isArray(node.config)) throw Error('Invalid settings.');
+      const [checked]=validateProject({...base,nodes:[node]}).nodes;
+      if (!Object.hasOwn(types,checked.type) || types[checked.type].problem)
+        warnings.push((checked.name || checked.type)+' needs setup');
+      return node;
+    } catch (error) {
+      const label=String(node?.name || node?.type || 'Node '+(i+1)).slice(0,80);
+      warnings.push(label+' — '+error.message);
+      return {id:!duplicate && typeof node?.id==='string' && /^[\w-]{1,80}$/.test(node.id)?node.id:crypto.randomUUID(),
+        type:'invalid-import',name:label,isInput:false,
+        x:Number.isFinite(node?.x)&&Math.abs(node.x)<=20000?node.x:i%5*300,
+        y:Number.isFinite(node?.y)&&Math.abs(node.y)<=20000?node.y:Math.floor(i/5)*240,
+        config:{original:node,error:error.message}};
+    }
+  });
+  const graph=validateProject(transferGraph({...raw,nodes}),warnings);
+  return {graph:validateProject(graph),warnings};
+}
+
+const validMissingInput=key=>typeof key==='string' && /^[a-zA-Z][\w-]{0,79}$/.test(key) && !(key in Object.prototype);
+
+export function validateProject(project, importWarnings) {
   if (!project || typeof project.name !== 'string' || !project.name.trim() || project.name.length > 70 ||
       typeof project.description !== 'string' || project.description.length > 160 ||
       !Array.isArray(project.nodes) || project.nodes.length > 200 ||
@@ -67,8 +102,9 @@ export function validateProject(project) {
     }
     if (!Object.hasOwn(types,node.type)) {
       if (Array.isArray(node.config)) throw Error('Invalid missing node settings.');
-      const missingInputs=project.edges.filter(edge=>edge?.target===node.id).map(edge=>edge.input);
-      if (missingInputs.some(key=>typeof key!=='string' || !/^[a-zA-Z][\w-]{0,79}$/.test(key) || key in Object.prototype))
+      const missingInputs=project.edges.filter(edge=>edge?.target===node.id).map(edge=>edge.input)
+        .filter(key=>!Array.isArray(importWarnings) || validMissingInput(key));
+      if (missingInputs.some(key=>!validMissingInput(key)))
         throw Error('Invalid missing node input.');
       const {id,type,name,x,y,config,isInput=false}=node;
       const placeholder={id,type,name,x,y,config,isInput};
@@ -106,6 +142,11 @@ export function validateProject(project) {
         config[key] = value;
       }
     }
+    // A machine-wide Docker requirement takes precedence over legacy host permissions.
+    if (types[node.type].driver==='strata' && types[node.type].piDocker && config.mode==='pi') {
+      config.isolatedPi=true;
+      config.sharedPiMemory=false;
+    }
     if (supportsChoices(node.type) && node.config.outputType === 'json') config.outputType = 'json';
     if (supportsChoices(node.type) && node.config.responses !== undefined) {
       config.responses = responseList(node.config.responses);
@@ -132,17 +173,26 @@ export function validateProject(project) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const edgeIds = new Set();
   for (const edge of project.edges) {
-    if (!edge || typeof edge.id !== 'string' || !/^[\w-]{1,80}$/.test(edge.id) || edgeIds.has(edge.id) ||
-        typeof edge.input !== 'string' || connectionError(clean, edge.source, edge.target, edge.input)) throw new Error('Invalid connection.');
-    edgeIds.add(edge.id);
-    const source = byId.get(edge.source);
-    const wire = { id: edge.id, source: edge.source, target: edge.target, input: edge.input };
-    if (source?.type === 'branch' || source?.type === 'foreach') {
-      const ports = source.type === 'foreach' ? loopPorts(source) : source.config.responses;
-      if (!Number.isInteger(edge.output) || edge.output < 0 || edge.output >= ports.length) throw new Error('Invalid branch output.');
-      wire.output = edge.output;
+    try {
+      if (!edge || typeof edge.id !== 'string' || !/^[\w-]{1,80}$/.test(edge.id) || edgeIds.has(edge.id) ||
+          typeof edge.input !== 'string' || connectionError(clean, edge.source, edge.target, edge.input, edge.output)) throw new Error('Invalid connection.');
+      edgeIds.add(edge.id);
+      const source = byId.get(edge.source);
+      const wire = { id: edge.id, source: edge.source, target: edge.target, input: edge.input };
+      if(source?.type==='quota') {
+        if(!Number.isInteger(edge.output) || !quotaPorts[edge.output]) throw Error('Invalid quota output.');
+        wire.output=edge.output;
+      }
+      if (source?.type === 'branch' || source?.type === 'foreach') {
+        const ports = source.type === 'foreach' ? loopPorts(source) : source.config.responses;
+        if (!Number.isInteger(edge.output) || edge.output < 0 || edge.output >= ports.length) throw new Error('Invalid branch output.');
+        wire.output = edge.output;
+      }
+      clean.edges.push(wire);
+    } catch(error) {
+      if (!Array.isArray(importWarnings)) throw error;
+      importWarnings.push('Skipped connection '+(edge?.source ?? '?')+' → '+(edge?.target ?? '?')+' ('+(edge?.input ?? '?')+')');
     }
-    clean.edges.push(wire);
   }
   return clean;
 }
@@ -301,7 +351,8 @@ export async function mcpOverrides(agent,cwd,signal,browserAutomation=false) {
 
 async function runWorkspaceAgent(agent, config, input, root, services) {
   const agy=agent.driver==='antigravity';
-  const label=agy?'Antigravity':'Codex';
+  const claude=agent.driver==='claude';
+  const label=claude?'Claude Code':agy?'Antigravity':'Codex';
   let prompt = withContext(requirePrompt(input), input.context);
   const contextFolder = input.context?.kind === 'folder' ? input.context.path : undefined;
   const writable = input.writeFolder;
@@ -322,10 +373,10 @@ async function runWorkspaceAgent(agent, config, input, root, services) {
       ' inside the writable working directory. Use a fresh filename unless explicitly asked to overwrite.' +
       ' On success reply ONLY with its absolute path on one line, without Markdown. On failure describe the error.';
   }
-  if(agy){
+  if(agy || claude){
     const schema=config.structured ? {type:'object',additionalProperties:false,required:['answer'],
       properties:{answer:{type:'string',enum:allowedResponses(config)}}} : undefined;
-    const value=await runAntigravity(runProcess,agent,config,input,{cwd,prompt,writable:sandbox==='workspace-write',signal:services.signal,schema});
+    const value=await (claude?runClaude:runAntigravity)(runProcess,agent,config,input,{cwd,prompt,writable:sandbox==='workspace-write',signal:services.signal,schema});
     return agentOutput(value,mode,cwd,label);
   }
   const overrides=await mcpOverrides(agent,cwd,services.signal,config.browserAutomation);
@@ -738,12 +789,13 @@ async function evaluate(node, input, root, services, chat, workflow, graph) {
       input.system = asText(input.system).trim() || inherited;
       if (inherited) input.history = input.history.filter(m=>m.role!=='system');
     }
-    if (input.conversation && (profile.driver==='codex' || profile.driver==='antigravity' || (profile.driver==='strata' && node.config.mode==='pi'))) {
+    if (input.conversation && (['codex','antigravity','claude'].includes(profile.driver) || (profile.driver==='strata' && node.config.mode==='pi'))) {
       input.session = node.config.reuseSession ? await sessionFor(root,input.conversation,[
         node.id,node.type,profile.driver,node.config.launcher,node.config.model || profile.model,
         input.context?.kind==='folder' ? input.context.path : '',input.writeFolder?.path,node.config.sandbox,input.system,
         ...(profile.driver==='strata' ? ['pi-v3',profile.piDocker,node.config.driveRead,node.config.internetAccess,node.config.commands,node.config.cadcraftAccess,node.config.blenderAccess] : []),
-        ...(profile.driver==='antigravity' ? [profile.command,node.config.commands,node.config.urlAccess,node.config.mcpAccess,node.config.browserAutomation,node.config.effort] : []),
+        ...(profile.driver==='claude' ? [node.config.webSearch,definitions.get('codex')?.trustedMcpServers,definitions.get('codex')?.browserServers] : []),
+        ...(['antigravity','claude'].includes(profile.driver) ? [profile.command,node.config.commands,node.config.urlAccess,node.config.mcpAccess,node.config.browserAutomation,node.config.effort] : []),
         ...(profile.driver==='codex' && (node.config.internetAccess || node.config.browserAutomation || node.config.webSearch!=='cached')
           ? [node.config.webSearch,node.config.internetAccess,node.config.browserAutomation,profile.browserServers] : [])
       ]) : {ephemeral:true};
@@ -753,6 +805,11 @@ async function evaluate(node, input, root, services, chat, workflow, graph) {
       input.prompt = input.history.map(m => m.role + ': ' + m.content).concat('user: ' + asText(input.prompt)).join('\n\n');
     }
     const agent = { ...profile };
+    if(profile.driver==='claude') {
+      const local=definitions.get('codex');
+      agent.trustedMcpServers=local?.trustedMcpServers;
+      agent.browserServers=local?.browserServers;
+    }
     for (const key of ['timeout', 'startupTimeout']) {
       const seconds = node.config[key + 'Seconds'];
       if (seconds != null && seconds !== '') agent[key] = Number(seconds) * 1000;
@@ -761,7 +818,7 @@ async function evaluate(node, input, root, services, chat, workflow, graph) {
     if (!agent.enabled || (type.problem && agent.driver !== 'moss')) {
       throw new Error(type.problem + ' Check ' + type.source + ' and restart Relay.');
     }
-    const run = { 'tts-cli':runSpeech, 'audio-cli': runAudioCli, codex: runWorkspaceAgent, antigravity: runWorkspaceAgent, strata: runStrata, moss: runMoss, 'text-cli': runTextCli, 'image-cli': runImageCli }[agent.driver];
+    const run = { 'tts-cli':runSpeech, 'audio-cli': runAudioCli, codex: runWorkspaceAgent, antigravity: runWorkspaceAgent, claude: runWorkspaceAgent, strata: runStrata, moss: runMoss, 'text-cli': runTextCli, 'image-cli': runImageCli }[agent.driver];
     try {
       if (node.config.outputType === 'json') {
         if (node.config.structured) throw new Error('Choose JSON or a list of responses.');
@@ -778,7 +835,7 @@ async function evaluate(node, input, root, services, chat, workflow, graph) {
       if (node.config.outputType && node.config.outputType !== 'text') throw new Error('Structured output requires Text output.');
       const choices = allowedResponses(node.config);
       const prompt = requirePrompt(input) + '\n\nChoose exactly one of ' + JSON.stringify(choices) +
-        (['codex','antigravity'].includes(agent.driver) ? ' as the answer field.' : '. Reply with only the exact choice.');
+        (['codex','antigravity','claude'].includes(agent.driver) ? ' as the answer field.' : '. Reply with only the exact choice.');
       const answer = await run(agent, node.config, { ...input, prompt }, root, services, node);
       if (typeof answer !== 'string' || !choices.includes(answer.trim())) throw new Error('Unexpected response. Expected one of ' + JSON.stringify(choices));
       return answer.trim();
@@ -790,6 +847,16 @@ async function evaluate(node, input, root, services, chat, workflow, graph) {
     }
   }
   switch (node.type) {
+    case 'quota': {
+      const {provider}=node.config;
+      if(!['codex','claude','antigravity'].includes(provider)) throw Error('Choose a quota provider.');
+      if(!services.quotas.has(provider)) services.quotas.set(provider,
+        readQuota(runProcess,definitions.get(provider),provider,services.signal).catch(()=>{
+          services.signal.throwIfAborted();
+          return [];
+        }));
+      return quotaReport(node.config,await services.quotas.get(provider));
+    }
     case 'playback': {
       const {path} = await readWave(root,asText(input.audio));
       return {kind:'file',mediaType:'audio/wav',path};
@@ -908,6 +975,8 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
       return {node, region, dependencies, waits, ids};
     });
   const services = workflowServices(pending, root, signal);
+  services.quotas=new Map();
+  const outputFor=(wire,result)=>nodesById.get(wire.source)?.type==='quota'?quotaValue(result,wire.output):result;
   const speechQueues = new Map();
   function startSpeech(source) {
     if (!chat.audio || chat.speech===false || !chatNodes.has(source)) return;
@@ -947,7 +1016,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
       if (prior.inactive) return true;
       if (prior.status !== 'success') return false;
       if (source.type === 'branch') return source.config.responses[e.output].trim() !== prior.output;
-      return e.input === 'onlyIf' && prior.output !== true;
+      return e.input === 'onlyIf' && outputFor(e,prior.output) !== true;
     }));
     if (failed) Object.assign(step, {status:'skipped', message:'Input failed in ' + failed.name + '. ' + failed.message});
     else if (chat.speech === false && (types[node.type]?.driver === 'tts-cli' || node.type === 'playback')) {
@@ -959,11 +1028,12 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
       onProgress?.(node.id, 'running', iteration);
       try {
         const input = Object.fromEntries(wires.map(edge => {
+          if (node.type==='compare' && inactive.has(edge)) throw Error('Comparison input is inactive.');
           if (gate && inactive.has(edge)) return [edge.input, false];
           if (gate && nodesById.get(edge.source).type === 'branch') return [edge.input, true];
           const value = edge.source === iteration?.loopId
             ? loopValue(nodesById.get(edge.source), edge.output, iteration.item, iteration.index)
-            : results.get(edge.source).output;
+            : outputFor(edge,results.get(edge.source).output);
           return [edge.input, value];
         }));
         if (input.prompt?.kind === 'conversation') {
@@ -971,7 +1041,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           input.prompt = input.prompt.text;
         }
         const images = [...new Set(wires.filter(edge=>edge.input!=='system').flatMap(edge => imagesByNode.get(edge.source) ?? []))];
-        if (['strata','codex','antigravity'].includes(types[node.type]?.driver)) {
+        if (['strata','codex','antigravity','claude'].includes(types[node.type]?.driver)) {
           if (types[node.type]?.driver==='strata') input.images = images;
           if (!iteration && chatNodes.has(node.id)) {
             input.conversation = chat.conversation;
@@ -1095,7 +1165,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           const source = nodesById.get(edge.source);
           return step.status !== 'success' || (source.type === 'branch'
             ? source.config.responses[edge.output].trim() !== step.output
-            : step.output !== true);
+            : outputFor(edge,step.output) !== true);
         }
         const steps = groups.get(edge.source).nodeIds.map(id => completed.get(id));
         return !steps.some(s => s.status === 'success') ||

@@ -193,7 +193,11 @@
         <label><input id="clear-paths" type="checkbox"> Clear File and Folder paths on export</label>
         <p class="project-note">Shares the current workflow as JSON. Files and chat history stay here. Check prompts, paths and scripts for private information.</p>
       </section>
-      <h3 class="group-title">Open project</h3>
+      <div class="project-actions folder-actions">
+        <select id="workflow-folder" aria-label="Filter workflows by folder"></select>
+        <button class="secondary-button" id="new-folder">+ New folder</button>
+        <button class="secondary-button" id="remove-folder" hidden>Remove folder</button>
+      </div>
       <div id="project-list"></div>
       <p class="project-note" id="project-root"></p>
     </div>

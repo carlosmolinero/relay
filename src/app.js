@@ -1,6 +1,6 @@
 import {installManager} from './manager.js';
 import {formatReply} from './chat-format.js';
-import { transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, planConnection, insertOnWire, isComputedText, evaluateText, groupPlan } from './workflow.js';
+import { quotaPorts, quotaValue, transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, planConnection, insertOnWire, isComputedText, evaluateText, groupPlan } from './workflow.js';
 
 const glyphs = {
   chat: '<path d="M4 4h16v13H9l-5 4Z M8 9h8m-8 4h5"/>',
@@ -266,7 +266,7 @@ function portY(node, side, port) {
   if (isGate(node.type) && side === 'input') return port === 'a' ? 78 : 104;
   if (node.type === 'collect' && side === 'input') return port === 'value' ? 100 : 126;
   if (node.type === 'file' && side === 'input') return port === 'path' ? 100 : 126;
-  if (['branch','foreach'].includes(node.type) && side === 'output') return 76 + 28 * Number(port);
+  if (['branch','foreach','quota'].includes(node.type) && side === 'output') return 76 + 28 * Number(port);
   if (isComputedText(node) && side === 'input') return 82 + 26 * inputs(node).indexOf(port);
   const ports = side === 'input' ? inputs(node) : ['result'];
   return nodeHeight(node) / 2 + (ports.indexOf(port) - (ports.length - 1) / 2) * 20;
@@ -276,8 +276,8 @@ function renderPort(node, side, port) {
   const connected = project.edges.some(edge => side === 'input' ? edge.target === node.id && edge.input === port : edge.source === node.id && String(edge.output ?? 'result') === port);
   const branch = node.type === 'branch' && side === 'output';
   const loop = node.type === 'foreach' && side === 'output';
-  const label = node.type==='bash' ? (side==='input'?'stdin':'stdout') : loop ? loopPorts(node)[Number(port)] || '…' : branch ? node.config.responses[Number(port)].trim() || '…' : portLabel(port);
-  const labeled = (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isComputedText(node) && side === 'input') || port === 'writeFolder';
+  const label = node.type==='quota' ? quotaPorts[Number(port)] : node.type==='bash' ? (side==='input'?'stdin':'stdout') : loop ? loopPorts(node)[Number(port)] || '…' : branch ? node.config.responses[Number(port)].trim() || '…' : portLabel(port);
+  const labeled = node.type==='quota' || (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isComputedText(node) && side === 'input') || port === 'writeFolder';
   return '<button type="button" class="port ' + side + (labeled ? ' labeled' : '') + (connected ? ' connected' : '') + '" data-port="' + port + '" ' +
     'style="--port-y:' + (portY(node, side, port) - 9) + 'px" aria-label="' + escape(node.name + ' ' + label + ' ' + side) +
     '"><span class="port-label">' + escape(label) + '</span></button>';
@@ -504,7 +504,7 @@ async function playResults(steps, conversational) {
 
 function reuseControl(node) {
   const driver = types[node.type].driver;
-  if (driver!=='codex' && driver!=='antigravity' && !(driver==='strata' && node.config.mode==='pi')) return '';
+  if (driver!=='codex' && driver!=='antigravity' && driver!=='claude' && !(driver==='strata' && node.config.mode==='pi')) return '';
   const toggle=(key,label,title)=>'<label class="reuse-control" title="'+title+'"><input type="checkbox" data-session-option="'+key+'" data-reuse="'+node.id+'"'+(node.config[key]?' checked':'')+'>'+label+'</label>';
   return '<div class="session-controls">'+
     toggle('reuseSession','Reuse session','Resume this agent’s native session within the same Relay chat.')+
@@ -528,6 +528,7 @@ function sessionSettings(node) {
 }
 function nodeContent(node) {
   if (node.type === 'playback') return '<div class="audio-results"></div>';
+  if (node.type==='compare' || node.type==='quota') return '<div class="logic-readout"></div>';
   if (node.type === 'microphone') return microphoneControls(node);
   if (isGate(node.type) || ['branch','foreach'].includes(node.type)) return '';
   if (node.type === 'text') {
@@ -611,6 +612,7 @@ function updateCombinedText() {
       for (const edge of project.edges) {
         if (edge.target !== id || !inputs(node).includes(edge.input)) continue;
         let upstream = resolveText(edge.source);
+        if (nodeById(edge.source).type==='quota') upstream=quotaValue(upstream,edge.output);
         if (nodeById(edge.source).type === 'foreach') {
           const values = upstream.value;
           if (!values.length) throw new Error('No items');
@@ -722,7 +724,8 @@ function renderNodes() {
       '<div class="node-name">' + escape(customName(node)) + '</div>' +
       nodeContent(node) + reuseControl(node) +
       inputs(node).map(port => renderPort(node, 'input', port)).join('') +
-      (node.type === 'foreach' ? loopPorts(node).map((_, i) => renderPort(node, 'output', String(i))).join('') :
+      (node.type==='quota' ? quotaPorts.map((_,i)=>renderPort(node,'output',String(i))).join('') :
+       node.type === 'foreach' ? loopPorts(node).map((_, i) => renderPort(node, 'output', String(i))).join('') :
        node.type === 'branch' ? node.config.responses.map((_, i) => renderPort(node, 'output', String(i))).join('') :
         hasOutput(node) ? renderPort(node, 'output', 'result') : '') + '</div>';
   }).join('');
@@ -748,8 +751,32 @@ function renderNodes() {
   updateMarks();
 }
 
+const providers={codex:'ChatGPT · Codex',claude:'Claude Code',antigravity:'Gemini · Antigravity'};
+function logicReadout(element,node) {
+  const box=element.querySelector('.logic-readout');
+  if(!box) return;
+  const c=node.config;
+  const result=latestSteps.get(node.id)?.output;
+  if(node.type==='quota') {
+    const data=result?.value;
+    const match=data && data.provider===c.provider && data.period===c.period && data.minimum===Number(c.minimum);
+    const label=match ? data.known ? data.remaining+'% left' : 'Unknown' : 'Run to check';
+    box.textContent=providers[c.provider]+'\n'+label+'\n'+(c.period==='lowest'?'Lowest':c.period)+' · ≥ '+c.minimum+'%';
+    if(match && data.known) {
+      const meter=document.createElement('progress');
+      meter.max=100;meter.value=data.remaining;
+      box.append(meter);
+    }
+    box.title=match ? data.reason || data.windows.map(w=>w.name+' · '+w.remaining+'% · '+(w.reset || 'No reset time')).join('\n') : '';
+  } else {
+    const value=k=>project.edges.some(e=>e.target===node.id && e.input===k)?k.toUpperCase():c[k]||'…';
+    box.textContent=value('a')+' '+c.operator+' '+value('b')+(typeof result==='boolean'?'\nLast run · '+result:'');
+    box.title=box.textContent;
+  }
+}
 function markStep(element) {
   const id = element.dataset.id;
+  logicReadout(element,nodeById(id));
   const status = liveSteps.get(id) ?? latestSteps.get(id)?.status;
   element.classList.toggle('running', status === 'running' && !staleRun());
   element.querySelector('.running-badge').textContent = staleRun() ? 'No response' : 'Running';
@@ -1029,7 +1056,7 @@ function responseEditor(node) {
   const { structured, responses = ['YES', 'NO'] } = node.config;
   const toggle = branch ? '' : '<label class="input-flag"><input type="checkbox" data-structured' +
     (structured ? ' checked' : '') + '>Structured output</label>';
-  const output = !branch && !['codex','antigravity'].includes(types[node.type].driver)
+  const output = !branch && !['codex','antigravity','claude'].includes(types[node.type].driver)
     ? field('Output type', 'outputType', node.config.outputType || 'text', { choices: { text: 'Text', json: 'JSON' } }) : '';
   if (!branch && !structured) return output + toggle + (node.config.outputType === 'json'
     ? '<p class="detail-help">Describe the JSON fields in your prompt. Relay validates the reply and formats it for Preview or Save result.</p>' : '');
@@ -1062,6 +1089,17 @@ function renderSettings(node) {
   const config = node.config;
   const profile = types[node.type];
   switch (profile.driver ?? node.type) {
+    case 'quota':
+      return field('Provider','provider',config.provider,{choices:providers})+
+        field('Quota window','period',config.period,{choices:{lowest:'Lowest remaining', '5h':'5 hours',weekly:'Weekly'}})+
+        field('Minimum remaining (%)','minimum',config.minimum,{number:true,max:8})+
+        '<p class="detail-help">Available is true at or above the minimum. Use Known to handle unavailable limits. Hover over the result to see reset times.</p>';
+    case 'compare': {
+      const operand=k=>project.edges.some(e=>e.target===node.id && e.input===k)?
+        '<p class="detail-help">'+k.toUpperCase()+' · Connected</p>':field(k.toUpperCase(),k,config[k]);
+      return field('Compare as','mode',config.mode,{choices:{auto:'Automatic',number:'Number',text:'Text',date:'ISO date'}})+
+        operand('a')+field('Operator','operator',config.operator,{choices:Object.fromEntries(['==','!=','<','<=','>','>='].map(op=>[op,op]))})+operand('b');
+    }
     case 'join': {
       const ports=inputs(node);
       const wired=project.edges.some(e=>e.target===node.id && e.input===ports.at(-1));
@@ -1097,6 +1135,7 @@ function renderSettings(node) {
     case 'save':
       return pathField('Destination folder', 'folder', config.path) +
         field('Filename', 'filename', config.filename, { max: 200, placeholder: 'result' });
+    case 'claude':
     case 'antigravity':
     case 'codex': {
       const wire = project.edges.find(edge => edge.target === node.id && edge.input === 'writeFolder');
@@ -1104,19 +1143,24 @@ function renderSettings(node) {
       const browsers=profile.browserServers || [];
       const permission=(key,label,disabled=false)=>'<label class="input-flag"><input type="checkbox" data-setting="'+key+'"'+
         (config[key]?' checked':'')+(disabled && !config[key]?' disabled':'')+'>'+label+'</label>';
-      if(profile.driver==='antigravity'){
+      const claude=profile.driver==='claude';
+      if(claude || profile.driver==='antigravity'){
         return sessionSettings(node) +
           field('Model','model',config.model,{placeholder:profile.model || 'Use CLI default'}) +
-          field('Reasoning effort','effort',config.effort,{choices:{'':'CLI default',none:'None',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max'}}) +
+          field('Reasoning effort','effort',config.effort,{choices:{'':'CLI default',...(claude?{}:{none:'None'}),low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max'}}) +
           field('Output type','outputType',config.outputType,{choices:{text:'Text',json:'JSON',file:'File',image:'Image'}}) +
           '<h3>Permissions</h3>' +
           (folder ? '<div class="field write-access"><span>Write folder</span><strong>'+escape(folder.config.path || 'Choose a path')+'</strong></div>' : '')+
           field(folder?'Access when disconnected':'Workspace access','sandbox',config.sandbox,{choices:{'read-only':'Read only','workspace-write':'Workspace write'}})+
           permission('commands','Terminal commands (requires write access)')+
           permission('urlAccess','Read URLs')+
-          permission('browserAutomation','Execute browser actions')+
+          (claude ? field('Web search','webSearch',config.webSearch,{choices:{disabled:'Disabled',live:'Live'}})+
+            permission('browserAutomation','Use trusted browser MCP servers')+
+            permission('mcpAccess','Use other trusted MCP servers')+
+            '<p class="detail-help">Uses local approvals in Manage nodes → MCP trust. Commands and MCP tools can access the network and files outside the working folder. Web controls apply to Claude’s built-in tools.</p>'
+          : permission('browserAutomation','Execute browser actions')+
           permission('mcpAccess','Use Antigravity MCP servers')+
-          '<p class="detail-help">Checked options follow Google CLI permissions. MCP tools can modify files independently. URL access is separate from search. System instructions are included in each request.</p>';
+          '<p class="detail-help">Checked options follow Google CLI permissions. MCP tools can modify files independently. URL access is separate from search. System instructions are included in each request.</p>');
       }
       const trust=profile.trustedMcpNames?.length ?
         '<p class="detail-help">Local MCP auto-approval · '+escape(profile.trustedMcpNames.join(', '))+'</p>' : '';
@@ -1153,10 +1197,11 @@ function renderSettings(node) {
         '<h3>Pi permissions · Docker</h3>'+
         (folder?'<div class="field write-access"><span>Write folder</span><strong>'+escape(folder.config.path||'Choose a folder')+'</strong></div>':'')+
 
-        option('driveRead','Read all of C: · includes private files and credentials')+
+        (profile.piDriveAvailable ? option('driveRead','Read all of C: · includes private files and credentials') :
+          config.driveRead ? option('driveRead','Windows drive unavailable · uncheck before running') : '')+
         option('commands','Terminal commands in container')+option('internetAccess','Internet access')+
         option('cadcraftAccess','CADCraft MCP · inspect drawing')+option('blenderAccess','Blender MCP · inspect scene')+
-        '<p class="detail-help">Write folder stays writable whether or not Read all of C: is checked. Disconnect Write folder to prevent host file changes. Network access includes reachable local services. MCP inspection runs on the host. Changes start a new Pi session.</p>':
+        '<p class="detail-help">Docker is required for every Pi launcher. Shared host memory and host skills are unavailable. Disconnect Write folder to prevent workspace writes. Network access includes reachable local services. MCP inspection runs on the host. Changes start a new Pi session.</p>':
         '<p class="detail-help">Pi Docker is not configured. Native Pi has the permissions of your user account.</p>';
       if (!Object.hasOwn(choices, config.launcher)) choices[config.launcher] = 'Unavailable launcher';
       return field('Launcher', 'launcher', config.launcher, { choices }) +
@@ -1231,9 +1276,9 @@ function renderInspector() {
     let settings = type.missing ? '' : renderSettings(node) + responseEditor(node);
     if (type.missing || type.problem || type.setup || (type.launchers && !Object.hasOwn(type.launchers,node.config.launcher))) {
       const connected=project.edges.filter(e=>e.target===node.id).map(e=>e.input);
-      const choices=Object.entries(types).filter(([id,t])=>id!==node.type && t.driver && t.enabled && !t.problem &&
+      const choices=Object.entries(types).filter(([id,t])=>id!==node.type && (t.driver && t.enabled || node.type==='invalid-import' && !t.missing && t.enabled!==false) && !t.problem &&
         connected.every(key=>inputs({type:id,config:t.defaults}).includes(key)));
-      settings='<button class="secondary-button" data-open-manager>Manage nodes</button>'+
+      settings=(node.type==='invalid-import'?'<p class="detail-help">'+escape(node.config.error)+'</p>':'')+'<button class="secondary-button" data-open-manager>Manage nodes</button>'+
         '<label class="field">Replace node<select data-replacement><option value="">Choose compatible inputs…</option>'+
         choices.map(([id,t])=>'<option value="'+id+'">'+escape(t.name)+'</option>').join('')+'</select></label>'+settings;
     }
@@ -1265,6 +1310,7 @@ function renderInspector() {
 
 function refreshNode(node) {
   const element = world.querySelector('[data-id="' + node.id + '"]');
+  logicReadout(element,node);
   element.querySelector('.node-name').textContent = customName(node);
   const summary = element.querySelector('.node-summary');
   if (summary) {
@@ -2172,6 +2218,39 @@ function projectError(message = '') {
   $('project-error').textContent = message;
 }
 
+let selectedFolder=null;
+const folderFilter=$('workflow-folder');
+folderFilter.onchange=()=>{
+  selectedFolder=folderFilter.selectedIndex===0?null:folderFilter.value;
+  showProjects();
+};
+async function organizeProjects(change,next=selectedFolder) {
+  if (projectBusy || running) return;
+  projectBusy=true;
+  try {
+    await api('folders','POST',change);
+    selectedFolder=next;
+  } catch(error) {
+    projectError(error.message);
+    return;
+  } finally { projectBusy=false; }
+  await showProjects();
+}
+$('new-folder').onclick=()=>{
+  const name=prompt('New workflow folder name')?.trim();
+  if (name) organizeProjects({action:'create',name},name);
+};
+$('remove-folder').onclick=()=>{
+  if (selectedFolder && confirm('Remove “'+selectedFolder+'”? Its workflows will move to Unfiled.'))
+    organizeProjects({action:'remove',name:selectedFolder},null);
+};
+$('project-list').onchange=event=>{
+  const select=event.target.closest('[data-move-project]');
+  if (!select) return;
+  const name=select.value;
+  select.value=select.dataset.previous;
+  organizeProjects({action:'move',name,file:select.dataset.moveProject});
+};
 let pendingImport;
 async function showProjects() {
   if (capture) return showToast('Stop recording before opening another project.');
@@ -2187,9 +2266,18 @@ async function showProjects() {
   list.textContent = 'Loading projects…';
   try {
     if (project && savedVersion !== saveVersion) { queueSave(); await saveQueue; }
-    const { projects, root } = await api('projects');
+    const { projects, root, folders=[] } = await api('projects');
+    const memberships=new Map(folders.flatMap(f=>f.files.map(file=>[file,f.name])));
+    if (selectedFolder && !folders.some(f=>f.name===selectedFolder)) selectedFolder=null;
+    const options=value=>['',...folders.map(f=>f.name)].map(name=>
+      '<option value="'+escape(name)+'"'+(name===value?' selected':'')+'>'+escape(name||'Unfiled')+'</option>').join('');
+    folderFilter.innerHTML='<option>All workflows</option>'+options(selectedFolder);
+    $('remove-folder').hidden=!selectedFolder;
+    const visible=projects.filter(item=>selectedFolder===null || (memberships.get(item.file)||'')===selectedFolder);
     $('project-root').textContent = 'Local folder · ' + root;
-    list.innerHTML = projects.map(item => {
+    list.innerHTML = visible.map(item => {
+      const folder=memberships.get(item.file)||'';
+      const move=item.revision && folders.length ? '<select aria-label="Move '+escape(item.name)+' to folder" data-move-project="'+escape(item.file)+'" data-previous="'+escape(folder)+'">'+options(folder)+'</select>' : '';
       const current = item.file === currentFile;
       if (current && project) {
         item.count = project.nodes.length;
@@ -2205,8 +2293,8 @@ async function showProjects() {
       return '<div class="project-entry"><button class="project-row" data-project="' + escape(item.file) + '"' +
         (current ? ' aria-current="true" disabled' : item.unavailable ? ' disabled' : '') + '>' +
         inlineIcon('workflow') + '<span><strong>' + escape(item.name) + '</strong><small>' +
-        escape(item.file) + count + '</small></span><b>' + label + '</b></button>' + remove + '</div>';
-    }).join('');
+        escape(item.file) + count + '</small></span><b>' + label + '</b></button>' + move + remove + '</div>';
+    }).join('') || '<p class="project-note">No workflows here. Select All workflows and use the dropdown beside a workflow to move it here.</p>';
   } catch (error) {
     list.textContent = '';
     projectError(error.message);
@@ -2258,6 +2346,10 @@ async function projectAction(action, file, revision) {
       const graph = action === 'import' ? pendingImport : action === 'copy' ? snapshot() : { description: '', nodes: [], edges: [], groups: [] };
       const created = await api('projects', 'POST', { ...graph, name });
       file = created.file;
+      if (selectedFolder) {
+        try { await api('folders','POST',{action:'move',file,name:selectedFolder}); }
+        catch(error) { alert('Workflow saved in Unfiled. '+error.message); }
+      }
     }
     if (action !== 'delete') location.replace('/' + projectQuery(file) + (action === 'open' && !$('form').hidden ? '#form' : ''));
   } catch (error) {
@@ -2295,7 +2387,7 @@ $('workflow-file').onchange = async event => {
   projectError();
   try {
     if (file.size>2*1024*1024) throw Error('Workflow exceeds the 2 MB limit.');
-    const graph=transferGraph(JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
+    const {graph,warnings}=await api('import-preview','POST',JSON.parse((await file.text()).replace(/^\uFEFF/,'')));
     const {projects}=await api('projects');
     const name=importName(graph.name,projects);
     pendingImport=graph;
@@ -2304,6 +2396,7 @@ $('workflow-file').onchange = async event => {
     $('projects-heading').textContent='Import workflow';
     $('create-submit').textContent='Import as new project';
     $('project-note').textContent=graph.nodes.length+' nodes · '+graph.edges.length+' connections. Review paths, scripts and permissions before running. Importing does not run this workflow.';
+    if (warnings.length) $('project-note').textContent+=' Review before running. '+warnings.join(' • ');
     $('project-name').value=name;
     $('project-name').select();
   } catch(error) {
@@ -2469,7 +2562,7 @@ function formControl(node) {
   } else if (['moss', 'image-cli'].includes(profile.driver)) {
     controls = ['width', 'height', 'seed'].filter(key => !wired(key)).map(key =>
       field(portLabel(key), key, config[key], { number: true })).join('');
-  } else if (['codex', 'antigravity', 'text-cli'].includes(profile.driver)) {
+  } else if (['codex', 'antigravity','claude', 'text-cli'].includes(profile.driver)) {
     controls = field('Model', 'model', config.model, { placeholder: profile.model || 'Use default model' });
   } else {
     controls = renderSettings(node);
@@ -2539,11 +2632,11 @@ function setTab(tab) {
   $('form').hidden = !form;
   $('chat').hidden = tab !== 'chat';
   mountPlayers();
-  $('run-button').hidden = running || tab === 'chat';
+  $('run-button').hidden = running;
   layout.classList.toggle('form-mode', form || tab === 'chat');
   layout.classList.remove('show-library', 'show-inspector');
   updatePanels();
-  const actions = form ? $('form-actions') : document.querySelector('.top-actions');
+  const actions = form ? $('form-actions') : document.querySelector(tab==='chat'?'.conversation-bar':'.top-actions');
   actions.append($('run-button'), $('stop-button'));
   for (const button of document.querySelectorAll('[data-tab]')) {
     const active = button.dataset.tab === tab;
@@ -2902,6 +2995,7 @@ async function runWorkflow(group, mic, turn) {
   const conversational = scope.some(n => ['chat','ask','reply'].includes(n.type));
   if (!turn && scope.some(n => n.type === 'chat' && !data.edges.some(e=>e.target===n.id))) {
     setTab('chat');
+    showToast('Write a message or configure a Run message in Chat Input.');
     $('draft').focus();
     return;
   }
@@ -3011,7 +3105,7 @@ async function runWorkflow(group, mic, turn) {
     pendingAsk = undefined;
     if (runNotice) chatStatus = runNotice.message;
     if (!$('chat').hidden) renderChat();
-    $('run-button').hidden = !$('chat').hidden;
+    $('run-button').hidden = false;
     $('stop-button').hidden = true;
     renderLog();
     renderHistory();
@@ -3019,7 +3113,12 @@ async function runWorkflow(group, mic, turn) {
   }
 }
 
-$('run-button').onclick = () => runWorkflow();
+$('run-button').onclick = () => {
+  const input=chatInput();
+  if (!$('chat').hidden && input && !input.config.runMessage?.trim() &&
+      !project.edges.some(e=>e.target===input.id) && $('draft').value.trim()) return $('composer').requestSubmit();
+  runWorkflow();
+};
 $('stop-button').onclick = () => { clearPlayback(); runController?.abort(); };
 $('log-toggle').onclick = () => { logOpen = !logOpen; renderLog(); };
 

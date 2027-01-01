@@ -12,7 +12,7 @@ test('discovery checks only supported agents without launching, saving or granti
   process.env.PATH=dir+delimiter+process.env.PATH;
   const marker=join(dir,'ran');
   const cli=join(dir,'claude');
-  await writeFile(cli,'#!/bin/sh\ntouch "'+marker+'"\necho "$@"\ncat\n',{mode:0o700});
+  await writeFile(cli,'#!/bin/sh\ntouch "'+marker+'"\ncat >/dev/null\necho \'{"type":"result","subtype":"success","result":"hello"}\'\n',{mode:0o700});
   const {discoverAgent}=await import('../discovery.mjs');
   const {setupPreference,manageDefinition}=await import('../agents.mjs');
   const {validateProject,executeWorkflow}=await import('../runners.mjs');
@@ -22,11 +22,12 @@ test('discovery checks only supported agents without launching, saving or granti
   assert.throws(()=>setupPreference('unknown'));
   const found=discoverAgent('claude');
   assert.equal(found.paths[0],cli);
-  assert.equal(found.existing,false);
+  assert.equal(found.existing,true);
+  assert.equal(found.config.driver,'claude');
   assert.ok(!existsSync(join(dir,'claude.json')));
   assert.equal(discoverAgent('gemini').config.command,'gemini');
   assert.equal(discoverAgent('codex').config.trustedMcpServers,undefined);
-  manageDefinition({kind:'agents',id:'claude',action:'create',config:{...found.config,command:cli}});
+  manageDefinition({kind:'agents',id:'claude',action:'save',config:{...found.config,command:cli}});
   assert.equal(discoverAgent('claude').existing,true);
   setupPreference('claude');
   assert.deepEqual(JSON.parse(await readFile(join(dir,'settings','setup.json'))),{id:'claude'});
@@ -35,7 +36,7 @@ test('discovery checks only supported agents without launching, saving or granti
     type,id:type,name:type,x:0,y:0,config:type==='text'?{text:'hello'}:{model:'demo'}
   })),edges:[{id:'a',source:'text',target:'claude',input:'prompt'}]});
   const result=await executeWorkflow(graph,dir);
-  assert.equal(result.steps.at(-1).output,'-p --output-format text --model demo\nhello');
+  assert.equal(result.steps.at(-1).output,'hello');
   setupPreference('');
   assert.deepEqual(setupPreference(),{id:''});
 });

@@ -791,3 +791,18 @@ body.pending-risk > :not(#risk-screen) { display:none !important; }
 .workflow-sharing label { display: flex; gap: 6px; align-items: center; font-size: 12px; }
 .workflow-sharing .project-note { margin: 6px 0 0; }
 #projects-dialog #project-list { max-height: min(36vh, 360px); }
+
+.folder-actions { margin: 14px 0 8px; }
+.folder-actions select, .project-entry select {
+  color: var(--ink); background: white; border: 1px solid var(--border);
+  padding: 7px; border-radius: 7px; font: inherit; font-size: 12px;
+}
+.folder-actions select { flex: 1; min-width: 100px; }
+.project-entry select { width: min(28%, 150px); }
+
+.conversation-bar { flex-wrap: wrap; }
+.conversation-bar select { min-width: 100px; }
+
+.logic-readout { position:absolute; top:68px; left:14px; max-width:110px; white-space:pre; text-overflow:ellipsis; overflow:hidden; font-size:11px; line-height:22px; color:var(--ink); }
+.logic-readout progress { display:block; width:100px; height:8px; margin-top:5px; accent-color:var(--accent); }
+.node:has([data-port="a"]) .logic-readout { left:44px; max-width:164px; font-size:13px; font-weight:600; }
