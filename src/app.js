@@ -1,6 +1,6 @@
 import {installManager} from './manager.js';
 import {formatReply} from './chat-format.js';
-import { quotaPorts, quotaValue, transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, planConnection, insertOnWire, isComputedText, evaluateText, groupPlan } from './workflow.js';
+import { editRoutes, routeName, quotaPorts, quotaValue, transferGraph, importName, libraryCategories, openingWorkflow, chatWorkflow, microphoneWorkflow, isControl, orderError, isGate, loopRegions, loopArray, loopPorts, loopValue, supportsChoices, types, registerAgents, inputs, hasOutput, portLabel, nodeHeight, nodeWidth, nodeSummary, planConnection, insertOnWire, isComputedText, evaluateText, groupPlan } from './workflow.js';
 
 const glyphs = {
   chat: '<path d="M4 4h16v13H9l-5 4Z M8 9h8m-8 4h5"/>',
@@ -258,6 +258,7 @@ function renderLibrary() {
 }
 
 function portY(node, side, port) {
+  if(node.type==='ifElse') return 76+28*(side==='output'?Number(port):inputs(node).indexOf(port));
   if (node.missingInputs && side==='input') return 84+node.missingInputs.indexOf(port)*22;
   if (port==='runMessage') return 123;
   if (node.type==='bash') return 102;
@@ -276,9 +277,12 @@ function renderPort(node, side, port) {
   const connected = project.edges.some(edge => side === 'input' ? edge.target === node.id && edge.input === port : edge.source === node.id && String(edge.output ?? 'result') === port);
   const branch = node.type === 'branch' && side === 'output';
   const loop = node.type === 'foreach' && side === 'output';
-  const label = node.type==='quota' ? quotaPorts[Number(port)] : node.type==='bash' ? (side==='input'?'stdin':'stdout') : loop ? loopPorts(node)[Number(port)] || '…' : branch ? node.config.responses[Number(port)].trim() || '…' : portLabel(port);
-  const labeled = node.type==='quota' || (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isComputedText(node) && side === 'input') || port === 'writeFolder';
-  return '<button type="button" class="port ' + side + (labeled ? ' labeled' : '') + (connected ? ' connected' : '') + '" data-port="' + port + '" ' +
+  const router=node.type==='ifElse';
+  const route=router && (side==='output' ? node.config.routes[Number(port)].trim() || routeName(node,Number(port)) :
+    port==='value'?'Value (optional)':routeName(node,inputs(node).indexOf(port)));
+  const label = router ? route : node.type==='quota' ? quotaPorts[Number(port)] : node.type==='bash' ? (side==='input'?'stdin':'stdout') : loop ? loopPorts(node)[Number(port)] || '…' : branch ? node.config.responses[Number(port)].trim() || '…' : portLabel(port);
+  const labeled = router || node.type==='quota' || (node.missingInputs && side==='input') || node.type==='bash' || (side==='input' && supportsChoices(node.type)) || ['external','runMessage','question','message','system'].includes(port) || loop || (isGate(node.type) && side === 'input') || (['file', 'collect'].includes(node.type) && side === 'input') || branch || (isComputedText(node) && side === 'input') || port === 'writeFolder';
+  return '<button type="button" class="port ' + side + (router?' route-port':'') + (labeled ? ' labeled' : '') + (connected ? ' connected' : '') + '" data-port="' + port + '" ' +
     'style="--port-y:' + (portY(node, side, port) - 9) + 'px" aria-label="' + escape(node.name + ' ' + label + ' ' + side) +
     '"><span class="port-label">' + escape(label) + '</span></button>';
 }
@@ -530,7 +534,7 @@ function nodeContent(node) {
   if (node.type === 'playback') return '<div class="audio-results"></div>';
   if (node.type==='compare' || node.type==='quota') return '<div class="logic-readout"></div>';
   if (node.type === 'microphone') return microphoneControls(node);
-  if (isGate(node.type) || ['branch','foreach'].includes(node.type)) return '';
+  if (isGate(node.type) || ['ifElse','branch','foreach'].includes(node.type)) return '';
   if (node.type === 'text') {
     return '<textarea class="node-text" readonly maxlength="32768" aria-label="Text value" ' +
       'title="Double-click to edit" placeholder="Double-click to write…">\n' + escape(node.config.text) + '</textarea>';
@@ -612,6 +616,7 @@ function updateCombinedText() {
       for (const edge of project.edges) {
         if (edge.target !== id || !inputs(node).includes(edge.input)) continue;
         let upstream = resolveText(edge.source);
+        if (nodeById(edge.source).type==='ifElse' && latestSteps.get(edge.source)?.route!==edge.output) throw Error('Route not selected.');
         if (nodeById(edge.source).type==='quota') upstream=quotaValue(upstream,edge.output);
         if (nodeById(edge.source).type === 'foreach') {
           const values = upstream.value;
@@ -724,7 +729,8 @@ function renderNodes() {
       '<div class="node-name">' + escape(customName(node)) + '</div>' +
       nodeContent(node) + reuseControl(node) +
       inputs(node).map(port => renderPort(node, 'input', port)).join('') +
-      (node.type==='quota' ? quotaPorts.map((_,i)=>renderPort(node,'output',String(i))).join('') :
+      (node.type==='ifElse' ? node.config.routes.map((_,i)=>renderPort(node,'output',String(i))).join('') :
+       node.type==='quota' ? quotaPorts.map((_,i)=>renderPort(node,'output',String(i))).join('') :
        node.type === 'foreach' ? loopPorts(node).map((_, i) => renderPort(node, 'output', String(i))).join('') :
        node.type === 'branch' ? node.config.responses.map((_, i) => renderPort(node, 'output', String(i))).join('') :
         hasOutput(node) ? renderPort(node, 'output', 'result') : '') + '</div>';
@@ -1085,10 +1091,25 @@ function discoverFields(node, source) {
   } catch { return false; }
 }
 
+function routeSettings(node) {
+  const routes=node.config.routes;
+  const last=routes.length-1;
+  return '<div class="response-list"><strong>Routes in priority order</strong>'+routes.map((name,i)=>{
+    const label=routeName(node,i);
+    const button=(action,text,title,disabled)=>'<button type="button" class="secondary-button" data-route-action="'+action+
+      '" data-index="'+i+'" aria-label="'+title+' '+label+'"'+(disabled?' disabled':'')+'>'+text+'</button>';
+    return '<span>'+label+'</span><div class="browse-row"><input data-route-name="'+i+'" maxlength="80" aria-label="'+
+      label+' output name" placeholder="Optional name" value="'+escape(name)+'">'+
+      (i===last?'':(last>1?button('up','↑','Move up',i===0)+button('down','↓','Move down',i===last-1):'')+
+        (i>0?button('remove','×','Remove',false):''))+'</div>';
+  }).join('')+(last<99?'<button type="button" class="secondary-button" data-route-action="add">+ Add else if</button>':'')+'</div>';
+}
+
 function renderSettings(node) {
   const config = node.config;
   const profile = types[node.type];
   switch (profile.driver ?? node.type) {
+    case 'ifElse': return routeSettings(node);
     case 'quota':
       return field('Provider','provider',config.provider,{choices:providers})+
         field('Quota window','period',config.period,{choices:{lowest:'Lowest remaining', '5h':'5 hours',weekly:'Weekly'}})+
@@ -1269,7 +1290,7 @@ function renderInspector() {
       inputFlagControl() +
       '<ul class="group-members">' + [...selection].map(id => '<li>' + escape(nodeById(id).name) + '</li>').join('') + '</ul>' +
       (group ? '<button class="secondary-button" data-ungroup>Ungroup</button>' +
-        '<p class="detail-help">Connect Done to another box’s Input to run it next. Only if accepts a Branch or logic gate and defaults to true. RUN tests this box alone, ignoring both controls.</p>'
+        '<p class="detail-help">Connect Done to another box’s Input to run it next. Only if accepts a Branch, If / Else route or logic gate and defaults to true. RUN tests this box alone, ignoring both controls.</p>'
         : groupPicker() + '<p class="detail-help">Shift-click to adjust the selection, then choose Create sub-workflow.</p>') + '</div>';
   } else if (node) {
     const type = types[node.type];
@@ -1356,6 +1377,12 @@ function updateSetting(event) {
     changed();
     return;
   }
+  if(node?.type==='ifElse' && event.target.hasAttribute('data-route-name')){
+    node.config.routes[Number(event.target.dataset.routeName)]=event.target.value;
+    renderNodes();
+    changed();
+    return;
+  }
   if (node && event.target.hasAttribute('data-loop-field')) {
     node.config.fields[Number(event.target.dataset.loopField)] = event.target.value;
     renderNodes();
@@ -1439,6 +1466,23 @@ $('inspector-body').addEventListener('change', event => {
   if (event.target.dataset.setting === 'text') finishTextEdit();
 });
 $('inspector-body').addEventListener('click', event => {
+  const routeButton=event.target.closest('[data-route-action]');
+  if(routeButton){
+    const node=nodeById(selectedNode);
+    const action=routeButton.dataset.routeAction;
+    const index=Number(routeButton.dataset.index);
+    if(action==='remove' && project.edges.some(e=>(e.source===node.id && e.output===index) ||
+        (e.target===node.id && e.input==='if_'+index)) &&
+        !confirm('Remove this condition and disconnect its wires? A sub-workflow without an Only if wire runs unconditionally.')) return;
+    editRoutes(project,node,action,index);
+    connecting=undefined;
+    renderNodes();
+    renderGroups();
+    renderInspector();
+    if(action==='add') $('inspector-body').querySelector('[data-route-name="'+(node.config.routes.length-2)+'"]').focus();
+    changed();
+    return;
+  }
   const stopButton=event.target.closest('[data-stop-local]');
   if (stopButton) {
     const node=nodeById(selectedNode);

@@ -21,7 +21,7 @@ import { homedir } from 'node:os';
 import { join, relative, resolve, isAbsolute, dirname, extname, basename } from 'node:path';
 import { realpath, stat, readdir, readFile, copyFile, link, rm, writeFile, mkdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { quotaPorts, quotaValue, transferGraph, isControl, isGate, evaluateGate, loopRegions, loopArray, loopValue, loopPorts, asText, evaluateText, types, connectionError, groupPlan } from './src/workflow.js';
+import { selectRoute, routeName, quotaPorts, quotaValue, transferGraph, isControl, isGate, evaluateGate, loopRegions, loopArray, loopValue, loopPorts, asText, evaluateText, types, connectionError, groupPlan } from './src/workflow.js';
 
 import { bashAvailable, bashEnabled, definitions, formatArgs, pathEnv } from './agents.mjs';
 const maxText = 128 * 1024;
@@ -118,6 +118,10 @@ export function validateProject(project, importWarnings) {
         if (!Number.isInteger(value) || value<2 || value>99) throw Error('Join text requires 2–99 inputs.');
         config.inputCount=value;
       } else if (['reuseSession','sharedPiMemory','isolatedPi','driveRead','cadcraftAccess','blenderAccess','commands','urlAccess','mcpAccess','internetAccess','browserAutomation'].includes(key)) config[key] = value === true;
+      else if (key==='routes' && node.type==='ifElse') {
+        config.routes=responseList(value);
+        if(config.routes.length<2) throw Error('If / Else needs If and Else outputs.');
+      }
       else if (key === 'fields') config.fields = Array.isArray(value) && !value.length ? [] : responseList(value);
       else if (key === 'responses') config.responses = responseList(value);
       else if (key === 'timeoutSeconds' || key === 'startupTimeoutSeconds') {
@@ -183,8 +187,8 @@ export function validateProject(project, importWarnings) {
         if(!Number.isInteger(edge.output) || !quotaPorts[edge.output]) throw Error('Invalid quota output.');
         wire.output=edge.output;
       }
-      if (source?.type === 'branch' || source?.type === 'foreach') {
-        const ports = source.type === 'foreach' ? loopPorts(source) : source.config.responses;
+      if (['branch','foreach','ifElse'].includes(source?.type)) {
+        const ports = source.type==='ifElse'?source.config.routes:source.type === 'foreach' ? loopPorts(source) : source.config.responses;
         if (!Number.isInteger(edge.output) || edge.output < 0 || edge.output >= ports.length) throw new Error('Invalid branch output.');
         wire.output = edge.output;
       }
@@ -1015,6 +1019,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
       const prior = results.get(e.source);
       if (prior.inactive) return true;
       if (prior.status !== 'success') return false;
+      if (source.type==='ifElse') return prior.route!==e.output;
       if (source.type === 'branch') return source.config.responses[e.output].trim() !== prior.output;
       return e.input === 'onlyIf' && outputFor(e,prior.output) !== true;
     }));
@@ -1022,15 +1027,16 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
     else if (chat.speech === false && (types[node.type]?.driver === 'tts-cli' || node.type === 'playback')) {
       Object.assign(step,{status:'skipped',inactive:true,message:'Speak replies is off.'});
     }
-    else if (!gate && inactive.size) Object.assign(step, {status:'skipped', inactive:true, message:'Condition not met.'});
+    else if (!gate && [...inactive].some(e=>node.type!=='ifElse'||e.input==='value')) Object.assign(step, {status:'skipped', inactive:true, message:'Condition not met.'});
     else {
       if (visible(node.id)) for (const wire of wires) if (!inactive.has(wire)) traversed.add(wire.id);
       onProgress?.(node.id, 'running', iteration);
       try {
         const input = Object.fromEntries(wires.map(edge => {
           if (node.type==='compare' && inactive.has(edge)) throw Error('Comparison input is inactive.');
-          if (gate && inactive.has(edge)) return [edge.input, false];
-          if (gate && nodesById.get(edge.source).type === 'branch') return [edge.input, true];
+          const condition=gate || (node.type==='ifElse' && edge.input!=='value');
+          if (condition && inactive.has(edge)) return [edge.input, false];
+          if (condition && ['ifElse','branch'].includes(nodesById.get(edge.source).type)) return [edge.input, true];
           const value = edge.source === iteration?.loopId
             ? loopValue(nodesById.get(edge.source), edge.output, iteration.item, iteration.index)
             : outputFor(edge,results.get(edge.source).output);
@@ -1040,7 +1046,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           input.history = input.prompt.history;
           input.prompt = input.prompt.text;
         }
-        const images = [...new Set(wires.filter(edge=>edge.input!=='system').flatMap(edge => imagesByNode.get(edge.source) ?? []))];
+        const images = [...new Set(wires.filter(edge=>node.type==='ifElse'?edge.input==='value':edge.input!=='system').flatMap(edge => imagesByNode.get(edge.source) ?? []))];
         if (['strata','codex','antigravity','claude'].includes(types[node.type]?.driver)) {
           if (types[node.type]?.driver==='strata') input.images = images;
           if (!iteration && chatNodes.has(node.id)) {
@@ -1059,7 +1065,10 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
         }
         if (speechQueues.has(node.id)) input.speechQueue = speechQueues.get(node.id);
         if (node.type==='chat') input.chatImages=images;
-        if (gate) step.output = evaluateGate(node, input);
+        if(node.type==='ifElse') {
+          step.route=selectRoute(node,input);
+          step.output=Object.hasOwn(input,'value')?input.value:true;
+        } else if (gate) step.output = evaluateGate(node, input);
         else if (node.type === 'foreach') {
           step.output = {kind:'json', value:loopArray(input.value, node.config.arrayPath)};
         } else if (node.type === 'collect') {
@@ -1070,8 +1079,9 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           Object.assign(step,{status:'skipped',inactive:true,noSpeech:true,message:'No speech detected. Try recording again.'});
         } else {
           if (node.type === 'chat') chat.received?.(step.output);
-          imagesByNode.set(node.id, ['chat','memory'].includes(node.type) ? images : imagePaths(node, step.output, images));
-          Object.assign(step, {status:'success', message:input.images?.length ? 'Completed with ' +
+          imagesByNode.set(node.id, ['ifElse','chat','memory'].includes(node.type) ? images : imagePaths(node, step.output, images));
+          Object.assign(step, {status:'success', message:node.type==='ifElse' ?
+            'Selected '+(node.config.routes[step.route]||routeName(node,step.route)) : input.images?.length ? 'Completed with ' +
             images.length + (images.length === 1 ? ' image' : ' images') : 'Completed'});
         }
       } catch (error) {
@@ -1127,6 +1137,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           if (step.status !== 'success') continue;
           summary.count++;
           summary.last = step.output;
+          if(node.type==='ifElse') summary.route=step.route;
           if (node.type === 'collect') summary.values.push(step.output?.kind === 'json' ? step.output.value : step.output);
         }
       }
@@ -1143,6 +1154,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
     for (const node of sorted) {
       const summary = summaries.get(node.id);
       const step = {nodeId:node.id, name:node.name, status:'success', message:summary.count + ' results'};
+      if (summary.route!==undefined) step.route=summary.route;
       if (summary.error && (halted || node.type !== 'collect')) Object.assign(step,{status:'error',message:summary.error});
       else if (node.type === 'collect' && head.output && !halted) step.output = {kind:'json',value:summary.values};
       else if (node.type !== 'collect' && summary.count) step.output = summary.last;
@@ -1163,6 +1175,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
         if (edge.input === 'condition') {
           const step = completed.get(edge.source);
           const source = nodesById.get(edge.source);
+          if(source.type==='ifElse') return step.status!=='success'||step.route!==edge.output;
           return step.status !== 'success' || (source.type === 'branch'
             ? source.config.responses[edge.output].trim() !== step.output
             : outputFor(edge,step.output) !== true);

@@ -248,6 +248,14 @@ The default uses the lowest reported remaining percentage. Choose **5 hours** or
 
 **Logic → Compare** accepts two wired inputs or manual values in the Inspector. Wires override manual values. Connect Remaining % to A, choose `>=`, set B to `5` and connect the result to a sub-workflow's Only if input. For the other branch use `<` or invert the result with NOT. Equality, inequality and ordering support numbers, text and ISO dates. A value of `5%` compares as 5.
 
+## If / Else
+
+Add **Logic → If / Else** and connect a Boolean to **If**. In the Inspector, click **+ Add else if** for each additional condition. The arrows move both the condition and its output wires. Optional names label the outputs. Else always stays last.
+
+The first true condition selects its output. Else is selected when every condition is false. Use Compare, Agent Quota’s Available, a logic gate, a Branch output or true/false, yes/no or 1/0. A missing or invalid condition is an error when reached. Upstream nodes still run to supply their inputs. Put expensive work downstream of a route or inside a sub-workflow controlled by **Only if**.
+
+Connect **Value (optional)** to pass the original data to the selected output. Without Value, the selected output emits true. Logic gates and Only if use route selection even when the data is false. For example, connect Chat Input to Value, Claude Available to If and Codex Available to Else if. Wire the three outputs to the Claude, Codex and Strata prompts respectively. Only one agent receives the message.
+
 ## Sub-workflows
 
 Shift-click two or more nodes or drag a selection rectangle from empty canvas. Choose **Create sub-workflow** or press Ctrl+G (⌘G on Mac). Hold Space to pan. Drag the box header to move its nodes together. Click the header to rename or ungroup it in the inspector. Each node can belong to one box. Membership stays the same when you move nodes.

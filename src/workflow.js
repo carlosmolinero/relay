@@ -124,6 +124,12 @@ export const types = {
     help: 'Connect the result to Value. Connect a Branch or logic gate to Only if to filter values.',
     defaults: {},
   },
+  ifElse: {
+    name:'If / Else',group:'Logic',icon:'relay',color:'violet',
+    description:'Route a value through the first true condition.',
+    help:'Check conditions from top to bottom. Else runs when all are false. Connect Value to pass data through the selected output, or leave it empty to send true. Only if and logic gates use the selected route.',
+    defaults:{routes:['','']}
+  },
   branch: {
     name: 'Branch', group: 'Logic', icon: 'relay', color: 'violet',
     description: 'Route a response to one output.',
@@ -189,6 +195,7 @@ export function variables(template) {
 
 export function inputs(node) {
   if (node.missingInputs) return node.missingInputs;
+  if (node.type==='ifElse') return node.config.routes.map((_,i)=>i===node.config.routes.length-1?'value':'if_'+i);
   if (isGate(node.type)) return node.type === 'not' ? ['a'] : ['a','b'];
   switch (types[node.type]?.driver ?? node.type) {
     case 'bash': return ['stdin'];
@@ -256,7 +263,7 @@ export function nodeWidth(node) {
   if (node.type === 'memory') return 210;
   if (node.type === 'playback') return 310;
   if (['compare','quota'].includes(node.type)) return 238;
-  if (node.type === 'foreach' || node.type === 'branch' || isComputedText(node)) return 248;
+  if (['ifElse','foreach','branch'].includes(node.type) || isComputedText(node)) return 248;
   if (node.type === 'microphone' || node.type === 'text') return 230;
   if (node.type === 'preview') return 248;
   return 172;
@@ -277,6 +284,7 @@ export function nodeHeight(node) {
   if (supportsChoices(node.type)) return node.config.mode === 'pi' ? 234 : node.config.isolatedPi ? 180 : 157;
   if (node.type === 'file' || node.type === 'collect') return 144;
   if (node.type === 'foreach') return 76 + 28 * loopPorts(node).length;
+  if (node.type==='ifElse') return 76+28*node.config.routes.length;
   if (node.type === 'branch') return 76 + 28 * node.config.responses.length;
   if (node.type==='join') return 252+26*(inputs(node).length-2);
   if (isComputedText(node)) return 252;
@@ -316,7 +324,7 @@ export function groupPlan(project, group) {
   const nodes = new Map(project.nodes.map(node => [node.id, node]));
   for (const id of required) {
     const node = nodes.get(id);
-    if (!group.nodeIds.includes(id) && !isGate(node.type) && !isComputedText(node) && !['quota','text', 'microphone', 'file', 'folder', 'foreach', 'branch'].includes(node.type)) {
+    if (!group.nodeIds.includes(id) && !isGate(node.type) && !isComputedText(node) && !['ifElse','quota','text', 'microphone', 'file', 'folder', 'foreach', 'branch'].includes(node.type)) {
       external.add(id);
       continue;
     }
@@ -335,7 +343,7 @@ export function connectionError(workflow, source, target, input, output) {
   const quotaBoolean=[1,4].includes(output) && workflow.nodes.some(n=>n.id===source && n.type==='quota');
   if (input === 'condition') {
     const node = workflow.nodes.find(n => n.id === source);
-    if (!node || (!quotaBoolean && !isGate(node.type) && node.type !== 'branch')) return 'Connect a Branch or logic gate to Only if.';
+    if (!node || (!quotaBoolean && !isGate(node.type) && !['branch','ifElse'].includes(node.type))) return 'Connect a Branch or logic gate to Only if.';
     if (!workflow.groups.some(g => g.id === target)) return 'Choose a sub-workflow.';
     if (workflow.edges.some(e => e.input === input && e.target === target)) return 'Only if is already connected.';
     return orderError(workflow, {source,target,input});
@@ -348,7 +356,7 @@ export function connectionError(workflow, source, target, input, output) {
   const from = workflow.nodes.find(node => node.id === source);
   const to = workflow.nodes.find(node => node.id === target);
   if (!from || !to || !hasOutput(from) || !inputs(to).includes(input)) return 'Connect an output to a node input.';
-  if (input === 'onlyIf' && !quotaBoolean && from.type !== 'branch' && !isGate(from.type)) return 'Connect a Branch or logic gate to Only if.';
+  if (input === 'onlyIf' && !quotaBoolean && !['branch','ifElse'].includes(from.type) && !isGate(from.type)) return 'Connect a Branch or logic gate to Only if.';
   if (input === 'writeFolder' && from.type !== 'folder') return 'Connect a Folder node to Write folder.';
   const existing = workflow.edges.find(edge => edge.target === target && edge.input === input);
   if (existing?.source === source) return 'These ports are already connected.';
@@ -381,7 +389,7 @@ export function planConnection(project, next, moving) {
 export function insertOnWire(project, edge, node, newId) {
   if (!edge || isControl(edge) || project.edges.length>=1000 ||
       edge.source===node.id || edge.target===node.id || !hasOutput(node) ||
-      ['branch','foreach'].includes(node.type) || types[node.type]?.enabled===false ||
+      ['ifElse','branch','foreach'].includes(node.type) || types[node.type]?.enabled===false ||
       types[node.type]?.missing) return;
   const source=project.nodes.find(n=>n.id===edge.source);
   const target=project.nodes.find(n=>n.id===edge.target);
@@ -571,16 +579,55 @@ export function loopRegions(nodes, edges) {
   });
 }
 
+export function routeName(node,index) {
+  return index===node.config.routes.length-1 ? 'Else' : index===0 ? 'If' : 'Else if '+index;
+}
+
+// Preserve each pair of input and output wires, including the final Else output.
+export function editRoutes(project,node,action,index) {
+  const routes=node.config.routes;
+  const last=routes.length-1;
+  const order=routes.map((_,i)=>i);
+  if(action==='add' && last<99) order.splice(last,0,-1);
+  else if(action==='remove' && index>0 && index<last) order.splice(index,1);
+  else if(action==='up' || action==='down'){
+    const other=index+(action==='up'?-1:1);
+    if(Math.min(index,other)<0 || Math.max(index,other)>=last) return;
+    [order[index],order[other]]=[other,index];
+  } else return;
+  node.config.routes=order.map(i=>routes[i]??'');
+  project.edges=project.edges.filter(edge=>{
+    if(edge.source===node.id) {
+      const next=order.indexOf(edge.output);
+      if(next<0) return false;
+      edge.output=next;
+    }
+    if(edge.target===node.id && edge.input!=='value') {
+      const next=order.indexOf(Number(edge.input.slice(3)));
+      if(next<0) return false;
+      edge.input='if_'+next;
+    }
+    return true;
+  });
+}
+
+function booleanInput(value,label) {
+  if(value===undefined) throw Error('Connect input '+label+'.');
+  const text=asText(value).trim().toLowerCase();
+  if(['true','yes','1'].includes(text)) return true;
+  if(['false','no','0'].includes(text)) return false;
+  throw Error('Input '+label+' needs a Branch, gate, true/false, yes/no or 1/0.');
+}
+
+export function selectRoute(node,input) {
+  const last=node.config.routes.length-1;
+  for(let i=0;i<last;i++) if(booleanInput(input['if_'+i],routeName(node,i))) return i;
+  return last;
+}
+
 export function evaluateGate(node, input) {
   if(node.type==='compare') return compareValues(node.config,input);
-  const values = inputs(node).map(port => {
-    const value = input[port];
-    if (value === undefined) throw new Error('Connect input ' + port.toUpperCase() + '.');
-    const text = asText(value).trim().toLowerCase();
-    if (['true','yes','1'].includes(text)) return true;
-    if (['false','no','0'].includes(text)) return false;
-    throw new Error('Input ' + port.toUpperCase() + ' needs a Branch, gate, true/false, yes/no or 1/0.');
-  });
+  const values = inputs(node).map(port=>booleanInput(input[port],port.toUpperCase()));
   const [a,b] = values;
   switch (node.type) {
     case 'and': return a && b;
