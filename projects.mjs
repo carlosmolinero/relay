@@ -1,4 +1,4 @@
-import { link, readFile, readdir, rename, rm, lstat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, link, readFile, readdir, rename, rm, lstat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { validateProject } from './runners.mjs';
@@ -40,6 +40,8 @@ export async function deleteProject(root, file, revision) {
   const path = projectPath(root, file);
   const info = await fileIdentity(path);
   if (info.revision !== revision) throw new Error('Workflow changed. Reopen Projects and confirm again.');
+  const folders=await readFolders(root);
+  if (folders.some(f=>f.files.includes(file))) await organize(root,{action:'move',file,name:''});
   await unlink(path);
   return { deleted: file };
 }
@@ -57,7 +59,7 @@ export async function listProjects(root) {
       return { file, name: file, unavailable: true, ...info };
     }
   }));
-  return { root, projects: projects.sort((a, b) => b.updated - a.updated) };
+  return { root, folders:await readFolders(root), projects: projects.sort((a, b) => b.updated - a.updated) };
 }
 
 export async function saveProject(root, project, file = original, create = false, expectedVersion) {
@@ -85,4 +87,48 @@ export async function saveProject(root, project, file = original, create = false
   } finally {
     await rm(temporary, { force: true });
   }
+}
+
+// Keep organization separate from project paths, bookmarks and chat IDs.
+async function readFolders(root) {
+  try {
+    const folders=JSON.parse(await readFile(join(root,'.relay','folders.json'),'utf8'));
+    if (!Array.isArray(folders) || folders.some(f=>typeof f?.name!=='string' || !Array.isArray(f.files)))
+      throw Error('Invalid workflow folders.');
+    return folders;
+  } catch(error) {
+    if (error.code==='ENOENT') return [];
+    throw error;
+  }
+}
+
+async function writeFolders(root, folders) {
+  const dir=join(root,'.relay');
+  await mkdir(dir,{recursive:true});
+  const temp=join(dir,crypto.randomUUID()+'.tmp');
+  try {
+    await writeFile(temp,JSON.stringify(folders),{mode:0o600,flag:'wx'});
+    await rename(temp,join(dir,'folders.json'));
+  } finally { await rm(temp,{force:true}); }
+}
+
+export async function organize(root,{action,name,file}) {
+  const folders=await readFolders(root);
+  if (typeof name!=='string' || name.trim()!==name || name.length>70 || /[\x00-\x1f]/.test(name))
+    throw Error('Choose a folder name up to 70 characters.');
+  const folder=folders.find(f=>f.name===name);
+  if (action==='create') {
+    if (!name || folders.some(f=>f.name.toLowerCase()===name.toLowerCase())) throw Error('Choose a unique folder name.');
+    folders.push({name,files:[]});
+  } else if (action==='move') {
+    if (name && !folder) throw Error('Unknown folder.');
+    if (typeof file!=='string') throw Error('Missing workflow.');
+    await fileIdentity(projectPath(root,file));
+    for (const f of folders) f.files=f.files.filter(x=>x!==file);
+    if (folder) folder.files.push(file);
+  } else if (action==='remove' && folder) {
+    folders.splice(folders.indexOf(folder),1);
+  } else throw Error('Unknown folder action.');
+  await writeFolders(root,folders);
+  return {ok:true};
 }

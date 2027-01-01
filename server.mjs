@@ -5,9 +5,9 @@ import { stopLocalServer, closeLocalServers } from './services.mjs';
 import { createServer } from 'node:http';
 import {saveRecording} from './recordings.mjs';
 import {readFile} from 'node:fs/promises';
-import { deleteProject, listProjects, projectVersion, readProject, saveProject } from './projects.mjs';
+import { organize, deleteProject, listProjects, projectVersion, readProject, saveProject } from './projects.mjs';
 import { bashAvailable, bashEnabled, setBashPermission, setupPreference, managerList, manageDefinition, catalog, errors, definitions } from './agents.mjs';
-import { readWave, imageType, executeWorkflow, listDirectory, selectPath, validateProject } from './runners.mjs';
+import { prepareImport, readWave, imageType, executeWorkflow, listDirectory, selectPath, validateProject } from './runners.mjs';
 
 const notice=await readFile(new URL('./DISCLAIMER.txt',import.meta.url),'utf8');
 const version=createHash('sha256').update(notice.replaceAll('\r\n','\n')).digest('hex');
@@ -108,6 +108,13 @@ const server = createServer(async (request, response) => {
         respond(response,200,{stopped:await stopLocalServer(type,launcher)});
       } else if (route === 'GET /api/agents') {
         respond(response, 200, { catalog, errors, bashAvailable:bashAvailable(), bashEnabled:bashEnabled() });
+      } else if (route === 'POST /api/folders') {
+        const change=await requestJson(request);
+        const update=saveQueue.then(()=>organize(root,change));
+        saveQueue=update.catch(()=>{});
+        respond(response,200,await update);
+      } else if (route === 'POST /api/import-preview') {
+        respond(response,200,prepareImport(await requestJson(request)));
       } else if (route === 'GET /api/projects') {
         respond(response, 200, await listProjects(root));
       } else if (route === 'GET /api/project') {

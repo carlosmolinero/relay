@@ -1,0 +1,9 @@
+{
+  "name": "Claude Code",
+  "driver": "claude",
+  "command": "claude",
+  "description": "Run a task with Claude Code.",
+  "help": "Connect Prompt, Context, System instructions and Write folder. Sign in with the Claude Code CLI. Enable Reuse session to continue a native conversation.",
+  "model": "",
+  "timeoutSeconds": 600
+}

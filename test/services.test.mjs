@@ -7,12 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { executeWorkflow, validateProject } from '../runners.mjs';
+import { types } from '../src/workflow.js';
 import { definitions } from '../agents.mjs';
 
 const graph = () => validateProject({
   name: 'Services', description: '',
   nodes: ['text','one','two'].map(id => ({
-    id, type: id === 'text' ? id : 'strata', name: id, x: 0, y: 0, config: { text: 'message' }
+    id, type: id === 'text' ? id : 'strata', name: id, x: 0, y: 0, config: { text: 'message', isolatedPi:false }
   })),
   edges: [{ id: 'a', source: 'text', target: 'one', input: 'prompt' },
           { id: 'b', source: 'one', target: 'two', input: 'prompt' }]
@@ -28,9 +29,13 @@ async function fixture(t) {
   const original = definitions.get('strata');
   const launcher = { ...original.launchers['strata4-local'], command: process.execPath, url,
     args: [join(root, 'model.cjs'), String(port)] };
-  const agent = { ...original, piServices: [], launchers: { 'strata4-local': launcher } };
+  // These tests use a native mock executable, independent of local Docker settings.
+  const agent = { ...original, piDocker:false, piDir:undefined, piServices: [], launchers: { 'strata4-local': launcher } };
+  const profile=types.strata;
+  types.strata={...profile,piDocker:false};
   definitions.set('strata', agent);
   t.after(async () => {
+    types.strata=profile;
     definitions.set('strata', original);
     server.close();
     await rm(root, { force: true, recursive: true });

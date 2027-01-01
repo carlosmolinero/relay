@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { deleteProject, listProjects, projectVersion, readProject, saveProject } from '../projects.mjs';
+import { organize, deleteProject, listProjects, projectVersion, readProject, saveProject } from '../projects.mjs';
 
 async function workspace(t) {
   const root = await mkdtemp(join(tmpdir(), 'relay-projects-'));
@@ -110,4 +110,23 @@ test('deleting the saved default restores the unsaved starter',async t=>{
   await deleteProject(root,item.file,item.revision);
   assert.equal((await readProject(root)).name,starter.name);
   assert.equal((await listProjects(root)).projects[0].revision,undefined);
+});
+
+test('folders persist, moving keeps bookmarks, removing a folder keeps files', async t=>{
+  const root=await workspace(t);
+  const project=await readProject(root);
+  const {file}=await saveProject(root,project,undefined,true);
+  const name='Preparación';
+  await organize(root,{action:'create',name});
+  await assert.rejects(organize(root,{action:'create',name:name.toLowerCase()}));
+  await assert.rejects(organize(root,{action:'move',name,file:'../bad.relay.json'}));
+  await organize(root,{action:'move',name,file});
+  assert.deepEqual((await listProjects(root)).folders,[{name,files:[file]}]);
+  await organize(root,{action:'remove',name});
+  assert.deepEqual((await listProjects(root)).folders,[]);
+  assert.equal((await readProject(root,file)).name,project.name);
+  await organize(root,{action:'create',name});
+  await organize(root,{action:'move',name,file});
+  await deleteProject(root,file,(await listProjects(root)).projects.find(p=>p.file===file).revision);
+  assert.deepEqual((await listProjects(root)).folders[0].files,[]);
 });

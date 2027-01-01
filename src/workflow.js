@@ -9,10 +9,22 @@ const gates = {
 };
 
 export function isGate(type) {
-  return Object.hasOwn(gates, type);
+  return type==='compare' || Object.hasOwn(gates, type);
 }
 
 export const types = {
+  quota: {
+    name:'Agent Quota',group:'Logic',icon:'layers',color:'blue',
+    description:'Check remaining subscription limits.',
+    help:'Run to refresh. Remaining is a percentage from 0 to 100. Available tests the minimum. Known is false when usage is unavailable. Full JSON includes all reported windows.',
+    defaults:{provider:'codex',period:'lowest',minimum:'5'}
+  },
+  compare: {
+    name:'Compare',group:'Logic',icon:'relay',color:'violet',
+    description:'Compare two values and return true or false.',
+    help:'Connect A and B or set their values here. Wires override manual values. Use ISO dates. Connect the result to Only if, gates or Preview.',
+    defaults:{a:'',b:'5',operator:'>=',mode:'auto'}
+  },
   ...Object.fromEntries(Object.entries(gates).map(([type, description]) => [type, {
     enabled: type !== 'nor', // Keep legacy projects readable.
     name: type.toUpperCase(), group: 'Logic', icon: 'relay', color: 'violet', description,
@@ -155,10 +167,11 @@ export function registerAgents(catalog) {
     const image = ['image-cli', 'moss'].includes(agent.driver);
     const defaults = image ? { width: agent.width, height: agent.height, seed: '' } : { model: '' };
     if (agent.driver === 'audio-cli') Object.assign(defaults, {language:'', task:'transcribe', format:'text'});
-    if (['strata','codex','antigravity'].includes(agent.driver)) defaults.reuseSession = false;
+    if (['strata','codex','antigravity','claude'].includes(agent.driver)) defaults.reuseSession = false;
     defaults.timeoutSeconds = '';
     if (['moss', 'strata'].includes(agent.driver)) defaults.startupTimeoutSeconds = '';
-    if (agent.driver === 'antigravity') Object.assign(defaults, {reuseSession:true, sandbox:'read-only', outputType:'text', effort:'', commands:false, urlAccess:false, browserAutomation:false, mcpAccess:false});
+    if (['claude','antigravity'].includes(agent.driver)) Object.assign(defaults, {reuseSession:true, sandbox:'read-only', outputType:'text', effort:'', commands:false, urlAccess:false, browserAutomation:false, mcpAccess:false});
+    if (agent.driver === 'claude') Object.assign(defaults,{reuseSession:false,webSearch:'disabled'});
     if (agent.driver === 'codex') Object.assign(defaults, { sandbox: 'read-only', outputType: 'text', webSearch: 'cached', internetAccess: false, browserAutomation: false });
     if (agent.driver === 'strata') Object.assign(defaults, { launcher: agent.launcher, mode: agent.mode, sharedPiMemory:false, isolatedPi:!!agent.piDocker, commands:false, internetAccess:false, cadcraftAccess:false, blenderAccess:true, driveRead:false });
     types[agent.id] = {
@@ -200,6 +213,7 @@ export function inputs(node) {
     case 'cleanMarkdown':
     case 'stopStrata':
     case 'preview': return ['value'];
+    case 'claude':
     case 'antigravity':
     case 'codex': return ['prompt', 'context', 'system', 'writeFolder'];
     case 'text-cli':
@@ -241,6 +255,7 @@ export function isComputedText(node) {
 export function nodeWidth(node) {
   if (node.type === 'memory') return 210;
   if (node.type === 'playback') return 310;
+  if (['compare','quota'].includes(node.type)) return 238;
   if (node.type === 'foreach' || node.type === 'branch' || isComputedText(node)) return 248;
   if (node.type === 'microphone' || node.type === 'text') return 230;
   if (node.type === 'preview') return 248;
@@ -248,6 +263,8 @@ export function nodeWidth(node) {
 }
 
 export function nodeHeight(node) {
+  if (node.type==='quota') return 210;
+  if (node.type==='compare') return 145;
   if (node.missingInputs) return 94+22*node.missingInputs.length;
   if (node.type === 'bash') return 126;
   if (node.type === 'playback') return 128;
@@ -256,7 +273,7 @@ export function nodeHeight(node) {
   if (node.type === 'ask') return 119;
   if (node.type === 'microphone') return 150;
   if (isGate(node.type)) return node.type === 'not' ? 100 : 126;
-  if (['antigravity','codex'].includes(types[node.type]?.driver)) return 207;
+  if (['antigravity','claude','codex'].includes(types[node.type]?.driver)) return 207;
   if (supportsChoices(node.type)) return node.config.mode === 'pi' ? 234 : node.config.isolatedPi ? 180 : 157;
   if (node.type === 'file' || node.type === 'collect') return 144;
   if (node.type === 'foreach') return 76 + 28 * loopPorts(node).length;
@@ -299,7 +316,7 @@ export function groupPlan(project, group) {
   const nodes = new Map(project.nodes.map(node => [node.id, node]));
   for (const id of required) {
     const node = nodes.get(id);
-    if (!group.nodeIds.includes(id) && !isGate(node.type) && !isComputedText(node) && !['text', 'microphone', 'file', 'folder', 'foreach', 'branch'].includes(node.type)) {
+    if (!group.nodeIds.includes(id) && !isGate(node.type) && !isComputedText(node) && !['quota','text', 'microphone', 'file', 'folder', 'foreach', 'branch'].includes(node.type)) {
       external.add(id);
       continue;
     }
@@ -314,10 +331,11 @@ export function isControl(edge) {
   return edge.input === 'start' || edge.input === 'condition';
 }
 
-export function connectionError(workflow, source, target, input) {
+export function connectionError(workflow, source, target, input, output) {
+  const quotaBoolean=[1,4].includes(output) && workflow.nodes.some(n=>n.id===source && n.type==='quota');
   if (input === 'condition') {
     const node = workflow.nodes.find(n => n.id === source);
-    if (!node || (!isGate(node.type) && node.type !== 'branch')) return 'Connect a Branch or logic gate to Only if.';
+    if (!node || (!quotaBoolean && !isGate(node.type) && node.type !== 'branch')) return 'Connect a Branch or logic gate to Only if.';
     if (!workflow.groups.some(g => g.id === target)) return 'Choose a sub-workflow.';
     if (workflow.edges.some(e => e.input === input && e.target === target)) return 'Only if is already connected.';
     return orderError(workflow, {source,target,input});
@@ -330,7 +348,7 @@ export function connectionError(workflow, source, target, input) {
   const from = workflow.nodes.find(node => node.id === source);
   const to = workflow.nodes.find(node => node.id === target);
   if (!from || !to || !hasOutput(from) || !inputs(to).includes(input)) return 'Connect an output to a node input.';
-  if (input === 'onlyIf' && from.type !== 'branch' && !isGate(from.type)) return 'Connect a Branch or logic gate to Only if.';
+  if (input === 'onlyIf' && !quotaBoolean && from.type !== 'branch' && !isGate(from.type)) return 'Connect a Branch or logic gate to Only if.';
   if (input === 'writeFolder' && from.type !== 'folder') return 'Connect a Folder node to Write folder.';
   const existing = workflow.edges.find(edge => edge.target === target && edge.input === input);
   if (existing?.source === source) return 'These ports are already connected.';
@@ -354,7 +372,7 @@ export function connectionError(workflow, source, target, input) {
 export function planConnection(project, next, moving) {
   const edges=project.edges.filter(e=>e.id!==moving?.id &&
     !(e.target===next.target && e.input===next.input));
-  const error=connectionError({...project,edges},next.source,next.target,next.input);
+  const error=connectionError({...project,edges},next.source,next.target,next.input,next.output);
   if (error) return {error};
   if (edges.length>=1000) return {error:'This project has reached its connection limit.'};
   return {edges:[...edges,next]};
@@ -436,6 +454,7 @@ export function nodeSummary({ type, config }) {
     case 'file':
     case 'folder': return config.path || 'Choose a local path';
     case 'text-cli':
+    case 'claude':
     case 'antigravity':
     case 'codex': return config.model || profile.model || 'CLI default model';
     case 'strata': return (config.mode === 'pi' ? 'Pi' : 'Direct') + ' · ' + (config.model || profile.model || profile.launchers[config.launcher] || config.launcher);
@@ -502,7 +521,7 @@ export function renderText(config, input) {
 }
 
 export function supportsChoices(type) {
-  return ['codex', 'antigravity', 'strata', 'text-cli'].includes(types[type]?.driver);
+  return ['codex', 'antigravity','claude', 'strata', 'text-cli'].includes(types[type]?.driver);
 }
 
 export function loopPorts(node) {
@@ -553,6 +572,7 @@ export function loopRegions(nodes, edges) {
 }
 
 export function evaluateGate(node, input) {
+  if(node.type==='compare') return compareValues(node.config,input);
   const values = inputs(node).map(port => {
     const value = input[port];
     if (value === undefined) throw new Error('Connect input ' + port.toUpperCase() + '.');
@@ -657,5 +677,43 @@ export function importName(name, projects) {
     const suffix=i===1?'':' ('+i+')';
     const candidate=base.slice(0,70-suffix.length).trimEnd()+suffix;
     if(!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+export const quotaPorts=['Remaining %','Available','Reset time','Full JSON','Known'];
+export function quotaValue(report,index) {
+  if(index===3) return report;
+  return report.value[['remaining','available','reset',null,'known'][index]];
+}
+
+export function compareValues(config,input) {
+  const values=['a','b'].map(key=>{
+    const value=Object.hasOwn(input,key)?input[key]:config[key];
+    if(value==null || !asText(value).trim()) throw Error('Compare needs both values. Check the Known output for missing quota.');
+    return asText(value).trim();
+  });
+  const numeric=s=>/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(s);
+  const date=s=>/^\d{4}-\d\d-\d\d(?:T.*)?$/.test(s);
+  let mode=config.mode;
+  if(mode==='auto') {
+    if(values.every(numeric)) mode='number';
+    else if(values.every(date)) mode='date';
+    else if(values.some(numeric) || values.some(date)) throw Error('Mixed comparison types. Select Text to compare literally.');
+    else mode='text';
+  }
+  const [a,b]=values.map(s=>{
+    if(mode==='text') return s;
+    const value=mode==='number' && numeric(s)?Number(s.replace(/%$/,'')):mode==='date' && date(s)?Date.parse(s):NaN;
+    if(!Number.isFinite(value)) throw Error('Expected a valid '+mode+' value.');
+    return value;
+  });
+  switch(config.operator) {
+    case '==':return a===b;
+    case '!=':return a!==b;
+    case '<':return a<b;
+    case '<=':return a<=b;
+    case '>':return a>b;
+    case '>=':return a>=b;
+    default:throw Error('Choose a comparison operator.');
   }
 }

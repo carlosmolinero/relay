@@ -20,6 +20,8 @@
 !/scripts/pi-bridge.mjs
 !/scripts/pi-tools.mjs
 !/antigravity.mjs
+!/claude.mjs
+!/agents/claude.json
 !/discovery.mjs
 !/engines.mjs
 !/mcp-trust.mjs
@@ -111,3 +113,4 @@
 
 # Local access tokens, regardless of extension
 *[Tt][Oo][Kk][Ee][Nn]*
+!/quota.mjs

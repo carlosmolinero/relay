@@ -27,6 +27,7 @@ Every driver-based definition needs a `name` and `driver`. Use `"category": "3D 
 
 | Driver | How it runs |
 | --- | --- |
+| `claude` | Runs Claude Code with streaming JSON. Set `command` to `claude` or its absolute executable path. Check `/status` in the CLI. Configure permissions and session reuse in the [Inspector](../README.md#claude-code). |
 | `antigravity` | Runs Google Antigravity CLI (`agy`) with streaming JSON. Sign in with `agy login` first. Use Manage nodes to set the executable on each computer. Reuse session resumes the specific conversation for this node and chat. |
 | codex | Uses the executable in `command` with `codex exec` semantics. A node's explicit model overrides the JSON `model`. Write folder and sandbox settings stay under Relay's control. |
 | `strata` | Selects a local model from `launchers`. Set `launcher` for the default key and `mode` to `direct` or `pi`. |
@@ -103,6 +104,18 @@ because matching paths do not verify executable contents.
 ## Pi isolation with Docker
 
 Set `piDocker` to true in the local Strata agent and point `piDir` at a private folder containing `models.json` and `mcp.json`. Use a Pi OpenAI-compatible provider matching the launcher provider and model ID. Leave `piServices` empty for a standalone Strata endpoint. The Docker route requires the image and fails closed if it is unavailable. A workflow saved with `isolatedPi` also requires this route.
+
+On Linux, use Docker Engine with access to the Docker socket for the user running Relay. If both Pi configuration files are in the usual location, merge these fields into the local Strata JSON, keeping the existing launchers.
+
+```json
+{
+  "piDocker": true,
+  "piDir": "~/.pi/agent",
+  "piServices": []
+}
+```
+
+This applies to every Pi launcher in the definition. Direct mode stays on the host. Docker disables shared host memory even for older workflows that selected it. Session reuse uses separate container transcripts. Restart Relay after changing the local configuration.
 
 On Windows the runner uses Ubuntu under WSL 2 with Docker Engine and the Docker CLI installed. The Linux Pi image runs as UID 1000 with a read-only filesystem, a temporary scratch area, no host Docker socket and no network by default. Windows runs Strata and the MCP clients. Relay forwards model requests and selected inspection calls through the container's standard streams. Relay stores the Pi transcript in the workflow root under `.relay/sessions/pi-docker`. Session IDs change with the permission set. Start a new chat to discard prior conversation context after changing permissions.
 

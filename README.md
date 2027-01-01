@@ -48,9 +48,17 @@ Omit `modelFlag` if unsupported. Relay appends that flag and a model name only w
 
 4. In Settings, choose a **Preferred setup agent** and click **Save preference**. This optional selection is stored under `<agents>/settings/setup.json` in the [user configuration directory](CONFIGURATION.md). Change it or select None to clear it. It is reserved for the proposed setup workflows and has no effect on existing workflows, permissions or MCP trust.
 
-Codex uses the native adapter. [Claude Code](https://code.claude.com/docs/en/cli-reference) and [Gemini CLI](https://geminicli.com/docs/cli/cli-reference/) use plain text CLI presets. They use their own account, permissions and tools. These presets do not support native session resume, incremental output or Relay's Codex-specific MCP trust. Use a directly executable program. Windows shell wrappers such as .cmd are not supported by this discovery pass.
+Codex, Claude Code and Antigravity use native adapters. [Gemini CLI](https://geminicli.com/docs/cli/cli-reference/) uses a plain text CLI preset. Use a directly executable program. Windows shell wrappers such as .cmd are not supported by this discovery pass.
 
 See [proposed Docker environments and guided setup](ENVIRONMENTS.md) for the architecture and future workflow designs. Docker is optional and is not invoked by this version.
+
+### Claude Code
+
+Install [Claude Code](https://code.claude.com/docs/en/cli-reference), open `claude` in a terminal and check `/status`. Use `/login` if needed. Restart Relay, then add **Agents → Claude Code**. If the executable is missing, use **Settings → Discover agents** to select its path.
+
+Connect Prompt and optionally Context, System instructions and Write folder. The Inspector controls model, reasoning effort, timeout and Text, JSON, File or Image results. For a fixed list of allowed answers use Structured output with Text. File and Image require a writable folder and tools capable of producing the requested file. Image output returns a path to an image created by the agent. Enable **Reuse session** for native conversation continuity in Chat. A new chat or changed permissions starts a separate session.
+
+By default the node offers read tools only. A Write folder enables edits there. Terminal commands also require write access. Web search and URL fetching control Claude's built-in tools separately. Commands and MCP bridges can access other paths and the network. These settings are tool permissions, not operating system isolation. Relay uses noninteractive permissions and explicitly supplies only the locally approved bridges from **Manage nodes → MCP trust** when their corresponding browser or MCP switches are enabled. Claude's own CLI settings and policies may impose further restrictions.
 
 ## Setting up another computer
 
@@ -187,6 +195,10 @@ Trust is local to the standard Codex node and applies to all its Relay workflows
 
 Click **Projects** in the top bar or press Ctrl+O (⌘O on Mac). Choose **New project** for an empty canvas, **Save as…** for a copy of the current graph, or **Open** beside a saved project. Changes autosave. **Save** (Ctrl+S) writes immediately, and Ctrl+Shift+S opens **Save as…**.
 
+Use **Projects → + New folder** to organize workflows. Choose **All workflows**, then use the dropdown beside a workflow to move it. New projects, copies and imports go into the selected folder. **Remove folder** returns its workflows to **Unfiled**. These folders are one level deep and stored locally in `.relay/folders.json`. Moving a workflow keeps its filename, bookmarks and chat history intact.
+
+**Import workflow** previews problems before saving a new copy. Missing definitions keep their settings. A node with invalid settings appears as a placeholder with its original data. Select it in the editor and use **Replace node** in the Inspector. Review skipped connections, especially conditions and permissions, before running. The original file stays untouched.
+
 To permanently delete a saved workflow, open **Projects**, click its trash icon and confirm the filename. Referenced files and outputs stay on disk. Deleting the active workflow opens the starter project. Deleting the saved starter restores the built-in example.
 
 The original project stays in `relay.project.json`. New projects use `<name>.relay.json` in the same local directory. Rename edits the display title and leaves the filename unchanged. Each project has a bookmarkable URL and separate browser run history. Copies keep the graph, including sub-workflows, and point to the same files and folders. Change output destinations if the copies need separate outputs.
@@ -227,6 +239,14 @@ Relay checks local server health before use. It leaves existing services running
 For an image workflow, choose **Ideogram 4.6** or **MOSS Turbo** from **Image models**. Connect **Text input** or **Join text** to the model's first input, then connect its output to **Preview**, **Save result**, or both. Set the pixel dimensions and seed in the inspector, or connect Text input nodes to the Width, Height, and Seed ports. Width and height must be multiples of 16 with a total of at most 1,048,576 pixels.
 
 The starter workflow renders a sample prompt using local inputs. It runs without a model.
+
+## Quota and comparisons
+
+Under **Logic → Agent Quota**, choose ChatGPT · Codex, Claude Code or Gemini · Antigravity. Sign in with the corresponding local CLI. Relay checks each selected provider once per workflow run, using Codex `account/rateLimits/read`, Claude Code's built-in `/usage` or `agy usage --json`. Use a current CLI with subscription access. These percentages refer to the CLI account's limits. They do not measure API credit balances or every model in a consumer chat app.
+
+The default uses the lowest reported remaining percentage. Choose **5 hours** or **Weekly** to target one window. Hover over the node result for reset times. **Full JSON** includes the reported windows, provider and check time. **Available** is true at or above the configured minimum. Connect it directly to **Only if** or through **NOT** for a fallback. If the limit is unavailable, **Known** is false and Remaining and Available are null. Use Known → NOT for a separate unavailable branch. An unknown value cannot pass a numeric comparison.
+
+**Logic → Compare** accepts two wired inputs or manual values in the Inspector. Wires override manual values. Connect Remaining % to A, choose `>=`, set B to `5` and connect the result to a sub-workflow's Only if input. For the other branch use `<` or invert the result with NOT. Equality, inequality and ordering support numbers, text and ISO dates. A value of `5%` compares as 5.
 
 ## Sub-workflows
 
@@ -327,6 +347,8 @@ Open **Microphone transcription** or connect **Inputs → Microphone** to Whispe
 The latest take is saved by relative path in the project. Each microphone keeps one file per workflow name and node ID in .relay/recordings, limited to 64 MB. A successful new recording replaces the previous take. Include the relevant recording if moving a project to another machine. The source ZIP contains no microphone recordings.
 
 ### Chat
+
+**Run workflow** in the chat toolbar starts the same workflow as the editor, including any configured Run message. If Chat Input needs a message and has no incoming wires, the button uses your draft or focuses the empty message box. **Send** starts a conversation turn with your message.
 
 Open **Voice and text chat** and select **Chat**. Enter sends a typed message and Shift+Enter adds a line. To speak, press Record and then Stop. With an empty chat message, press Space once to start recording and again to stop and run. Any draft text disables the shortcut until you clear or send it. Microphone runs Whisper and sends its transcript to Chat Input’s **External text** port. Typed messages start at Chat Input and bypass transcription. Any text source can replace Whisper.
 
