@@ -15,6 +15,11 @@
 !/paths.mjs
 !/CONFIGURATION.md
 !/agents.mjs
+!/pi-docker.mjs
+!/scripts/Dockerfile.pi
+!/scripts/pi-bridge.mjs
+!/scripts/pi-tools.mjs
+!/antigravity.mjs
 !/discovery.mjs
 !/engines.mjs
 !/mcp-trust.mjs
@@ -45,6 +50,7 @@
 !/agents/
 !/agents/README.md
 !/agents/codex.json
+!/agents/antigravity.json
 !/agents/ideogram.json
 !/agents/moss.json
 !/agents/phonon.json

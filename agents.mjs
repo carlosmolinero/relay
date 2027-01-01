@@ -12,7 +12,7 @@ import { types, registerAgents } from './src/workflow.js';
 // project JSON can supply node settings, never executable definitions.
 const bundled = fileURLToPath(new URL('./agents/', import.meta.url));
 export const pathEnv = { ...process.env, PATH: [process.env.PATH, join(homedir(), '.local/bin')].filter(Boolean).join(delimiter) };
-const drivers = ['codex', 'strata', 'text-cli', 'image-cli', 'audio-cli', 'tts-cli', 'moss'];
+const drivers = ['antigravity', 'codex', 'strata', 'text-cli', 'image-cli', 'audio-cli', 'tts-cli', 'moss'];
 const identifier = /^[a-z][a-z0-9_-]{0,63}$/;
 const validId = id => id !== 'prompt' && identifier.test(id) && !(id in Object.prototype);
 const nonempty = value => typeof value === 'string' && value.trim() && !value.includes('\0');
@@ -104,6 +104,9 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
     if (!record(config.launchers) || !Object.keys(config.launchers).length) throw new Error('Define at least one launcher.');
     agent.pi = expand(config.pi ?? 'pi', dir);
     agent.piServices = services(config.piServices);
+    meta.piDocker = agent.piDocker = config.piDocker === true;
+    agent.piDir = config.piDir ? expand(config.piDir,dir) : undefined;
+    meta.warmLaunchers = Object.keys(config.launchers).filter(key=>config.launchers[key]?.keepAlive===true);
     meta.launcher = config.launcher;
     meta.mode = config.mode ?? 'direct';
     if (!['direct', 'pi'].includes(meta.mode)) throw new Error('Invalid Strata mode.');
@@ -111,7 +114,7 @@ function prepare(id, config, source, serviceDirectory=dirname(source)) {
     meta.launchers = {};
     for (const [key, value] of Object.entries(config.launchers)) {
       if (!validId(key) || !nonempty(value?.label) || !nonempty(value.model) || !nonempty(value.provider)) throw new Error('Invalid launcher.');
-      agent.launchers[key] = { ...service(value), model: value.model, checkModel: value.checkModel, modelFiles:value.modelFiles, provider: value.provider, vision: value.vision === true };
+      agent.launchers[key] = { ...service(value), keepAlive:value.keepAlive===true, model: value.model, checkModel: value.checkModel, modelFiles:value.modelFiles, provider: value.provider, vision: value.vision === true };
       meta.launchers[key] = value.label;
       meta.launcher ??= key;
     }
@@ -350,7 +353,7 @@ const preference=join(setupDirectory,'setup.json');
 export function setupPreference(id) {
   if (id===undefined) return {id:configAt(preference).id??''};
   const agent=definitions.get(id);
-  if (id!=='' && (!agent?.enabled || !['text-cli','codex','strata'].includes(agent.driver) ||
+  if (id!=='' && (!agent?.enabled || !['text-cli','codex','antigravity','strata'].includes(agent.driver) ||
       catalog.find(entry=>entry.id===id)?.problem)) throw Error('Choose an enabled, configured text agent.');
   mkdirSync(setupDirectory,{recursive:true});
   const tmp=join(setupDirectory,randomUUID()+'.tmp');
