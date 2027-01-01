@@ -78,3 +78,20 @@ test('required Docker overrides legacy Pi memory settings for every launcher',as
     assert.equal(config.reuseSession,true);
   }
 });
+
+test('Pi preserves POSIX filenames and never grants Windows drive access on Linux',t=>{
+  for(const [key,value] of Object.entries({RELAY_FOLDER:'/home/user/Área local',RELAY_TOOLS:'[]',RELAY_DRIVE:'1'})){
+    const old=process.env[key];
+    t.after(()=>{if(old===undefined) delete process.env[key];else process.env[key]=old;});
+    process.env[key]=value;
+  }
+  let hook;
+  register({on:(_,fn)=>hook=fn,registerTool(){}});
+  for(const file of ['niño 1.txt','literal\\name.txt','C:\\Users\\file.txt']){
+    const input={path:file};
+    assert.equal(hook({toolName:'write',input}),undefined);
+    assert.ok(input.path.endsWith('/'+file));
+  }
+  for(const file of ['../other','/mnt/c/Users/file.txt','/etc/passwd'])
+    assert.ok(hook({toolName:'read',input:{path:file}}).block);
+});

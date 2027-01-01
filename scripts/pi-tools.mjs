@@ -7,14 +7,16 @@ export default function(pi) {
     if(!host)return deny;
     const p=event.input.path||'.';
     if(typeof p!=='string')return deny;
-    const drive=process.env.RELAY_DRIVE==='1'&&!['edit','write'].includes(event.toolName);
+    // The container always runs Linux. Only a Windows host supplies a drive-rooted workspace.
+    const windows=/^[a-z]:[\\/]/i.test(host);
+    const drive=windows && process.env.RELAY_DRIVE==='1'&&!['edit','write'].includes(event.toolName);
     let local=p;
-    if(/^[a-z]:/i.test(p)){
+    if(windows && /^[a-z]:/i.test(p)){
       if(!/^[a-z]:[\\/]/i.test(p)||!path.win32.isAbsolute(host)||p.slice(2).includes(':'))return deny;
       local=drive&&/^c:/i.test(p)?'/mnt/c/'+path.win32.normalize(p).slice(3):path.win32.relative(host,p);
       if(!local.startsWith('/mnt/c/')&&path.win32.isAbsolute(local))return deny;
     }
-    const root=path.posix.resolve(process.cwd()),abs=path.posix.resolve(root,local.replaceAll('\\','/'));
+    const root=path.posix.resolve(process.cwd()),abs=path.posix.resolve(root,windows?local.replaceAll('\\','/'):local);
     if(abs!==root&&!abs.startsWith(root+'/')&&!(drive&&(abs==='/mnt/c'||abs.startsWith('/mnt/c/'))))return deny;
     event.input.path=abs;
   });
