@@ -504,11 +504,11 @@ async function playResults(steps, conversational) {
 
 function reuseControl(node) {
   const driver = types[node.type].driver;
-  if (driver!=='codex' && !(driver==='strata' && node.config.mode==='pi')) return '';
+  if (driver!=='codex' && driver!=='antigravity' && !(driver==='strata' && node.config.mode==='pi')) return '';
   const toggle=(key,label,title)=>'<label class="reuse-control" title="'+title+'"><input type="checkbox" data-session-option="'+key+'" data-reuse="'+node.id+'"'+(node.config[key]?' checked':'')+'>'+label+'</label>';
   return '<div class="session-controls">'+
     toggle('reuseSession','Reuse session','Resume this agent’s native session within the same Relay chat.')+
-    (driver==='strata' ? toggle('sharedPiMemory','Shared Pi memory','Let this chat read and write your normal Pi memory database across conversations.') : '')+'</div>';
+    (driver==='strata' && !types[node.type].piDocker ? toggle('sharedPiMemory','Shared Pi memory','Let this chat read and write your normal Pi memory database across conversations.') : '')+'</div>';
 }
 document.addEventListener('change',event=>{
   const {reuse:id,sessionOption:key}=event.target.dataset;
@@ -521,7 +521,7 @@ document.addEventListener('change',event=>{
 
 function sessionSettings(node) {
   const box = reuseControl(node);
-  const memoryHelp=types[node.type].driver==='strata' ?
+  const memoryHelp=types[node.type].driver==='strata' && !types[node.type].piDocker ?
     '<p class="detail-help">Shared Pi memory lets the memory tool read and write your usual Pi database across chats. Off keeps the tool’s storage local to this session. Changing this does not erase existing messages.</p>' : '';
   return box ? box+'<p class="detail-help">In Chat, Reuse session resumes prior turns. New chat starts a fresh conversation.</p>'+memoryHelp :
     '<p class="detail-help">Direct sends each prompt independently. A connected Conversation History node includes recent messages and requests prefix caching.</p>';
@@ -1029,7 +1029,7 @@ function responseEditor(node) {
   const { structured, responses = ['YES', 'NO'] } = node.config;
   const toggle = branch ? '' : '<label class="input-flag"><input type="checkbox" data-structured' +
     (structured ? ' checked' : '') + '>Structured output</label>';
-  const output = !branch && types[node.type].driver !== 'codex'
+  const output = !branch && !['codex','antigravity'].includes(types[node.type].driver)
     ? field('Output type', 'outputType', node.config.outputType || 'text', { choices: { text: 'Text', json: 'JSON' } }) : '';
   if (!branch && !structured) return output + toggle + (node.config.outputType === 'json'
     ? '<p class="detail-help">Describe the JSON fields in your prompt. Relay validates the reply and formats it for Preview or Save result.</p>' : '');
@@ -1084,6 +1084,8 @@ function renderSettings(node) {
           '" aria-label="Remove field ' + (i+1) + '">×</button></div>').join('') +
         (config.fields.length < 100 ? '<button class="secondary-button" data-add-field>+ Add field</button>' : '') +
         '<button class="secondary-button" data-detect>Detect from last run</button></div>';
+    case 'stopStrata':
+      return field('Launcher','launcher',config.launcher,{choices:{'':'Default Strata launcher',...types.strata?.launchers}});
     case 'text':
       return field('Text value', 'text', config.text, { rows: 5, max: 32768 }) +
         '<button type="button" class="secondary-button add-input" data-add-input>' + inlineIcon('plus') + 'Add input</button>' +
@@ -1095,12 +1097,27 @@ function renderSettings(node) {
     case 'save':
       return pathField('Destination folder', 'folder', config.path) +
         field('Filename', 'filename', config.filename, { max: 200, placeholder: 'result' });
+    case 'antigravity':
     case 'codex': {
       const wire = project.edges.find(edge => edge.target === node.id && edge.input === 'writeFolder');
       const folder = wire && nodeById(wire.source);
       const browsers=profile.browserServers || [];
       const permission=(key,label,disabled=false)=>'<label class="input-flag"><input type="checkbox" data-setting="'+key+'"'+
         (config[key]?' checked':'')+(disabled && !config[key]?' disabled':'')+'>'+label+'</label>';
+      if(profile.driver==='antigravity'){
+        return sessionSettings(node) +
+          field('Model','model',config.model,{placeholder:profile.model || 'Use CLI default'}) +
+          field('Reasoning effort','effort',config.effort,{choices:{'':'CLI default',none:'None',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max'}}) +
+          field('Output type','outputType',config.outputType,{choices:{text:'Text',json:'JSON',file:'File',image:'Image'}}) +
+          '<h3>Permissions</h3>' +
+          (folder ? '<div class="field write-access"><span>Write folder</span><strong>'+escape(folder.config.path || 'Choose a path')+'</strong></div>' : '')+
+          field(folder?'Access when disconnected':'Workspace access','sandbox',config.sandbox,{choices:{'read-only':'Read only','workspace-write':'Workspace write'}})+
+          permission('commands','Terminal commands (requires write access)')+
+          permission('urlAccess','Read URLs')+
+          permission('browserAutomation','Execute browser actions')+
+          permission('mcpAccess','Use Antigravity MCP servers')+
+          '<p class="detail-help">Checked options follow Google CLI permissions. MCP tools can modify files independently. URL access is separate from search. System instructions are included in each request.</p>';
+      }
       const trust=profile.trustedMcpNames?.length ?
         '<p class="detail-help">Local MCP auto-approval · '+escape(profile.trustedMcpNames.join(', '))+'</p>' : '';
       return sessionSettings(node) + trust + field('Model', 'model', config.model, { placeholder: profile.model || 'Use CLI default' }) +
@@ -1129,10 +1146,23 @@ function renderSettings(node) {
       return field('Model', 'model', config.model, { placeholder: profile.model || 'Use CLI default' });
     case 'strata': {
       const choices = { ...profile.launchers };
+      const wire=project.edges.find(e=>e.target===node.id && e.input==='writeFolder');
+      const folder=wire&&nodeById(wire.source);
+      const option=(key,label)=>'<label class="input-flag"><input type="checkbox" data-setting="'+key+'"'+(config[key]?' checked':'')+'>'+label+'</label>';
+      const permissions=config.mode!=='pi'?'':profile.piDocker?
+        '<h3>Pi permissions · Docker</h3>'+
+        (folder?'<div class="field write-access"><span>Write folder</span><strong>'+escape(folder.config.path||'Choose a folder')+'</strong></div>':'')+
+
+        option('driveRead','Read all of C: · includes private files and credentials')+
+        option('commands','Terminal commands in container')+option('internetAccess','Internet access')+
+        option('cadcraftAccess','CADCraft MCP · inspect drawing')+option('blenderAccess','Blender MCP · inspect scene')+
+        '<p class="detail-help">Write folder stays writable whether or not Read all of C: is checked. Disconnect Write folder to prevent host file changes. Network access includes reachable local services. MCP inspection runs on the host. Changes start a new Pi session.</p>':
+        '<p class="detail-help">Pi Docker is not configured. Native Pi has the permissions of your user account.</p>';
       if (!Object.hasOwn(choices, config.launcher)) choices[config.launcher] = 'Unavailable launcher';
       return field('Launcher', 'launcher', config.launcher, { choices }) +
+        (profile.warmLaunchers?.includes(config.launcher) ? '<button type="button" class="secondary-button" data-stop-local>Stop local server</button><small>Stays loaded until stopped or Relay closes. Starts again on the next run.</small>' : '') +
         field('Mode', 'mode', config.mode, { choices: { direct: 'Direct model', pi: 'Pi agent · tools and skills' } }) +
-        sessionSettings(node) + field('Model', 'model', config.model, { placeholder: profile.model || 'Use launcher default' });
+        sessionSettings(node) + field('Model', 'model', config.model, { placeholder: profile.model || 'Use launcher default' }) + permissions;
     }
     case 'image-cli':
     case 'moss':
@@ -1332,7 +1362,7 @@ $('inspector-body').addEventListener('change', event => {
     return;
   }
   if (el.dataset.setting==='browserAutomation') renderInspector();
-  if (el.dataset.setting==='mode' && types[nodeById(selectedNode)?.type]?.driver==='strata') {
+  if (['mode','launcher'].includes(el.dataset.setting) && types[nodeById(selectedNode)?.type]?.driver==='strata') {
     renderNodes();
     renderInspector();
     return;
@@ -1363,6 +1393,15 @@ $('inspector-body').addEventListener('change', event => {
   if (event.target.dataset.setting === 'text') finishTextEdit();
 });
 $('inspector-body').addEventListener('click', event => {
+  const stopButton=event.target.closest('[data-stop-local]');
+  if (stopButton) {
+    const node=nodeById(selectedNode);
+    stopButton.disabled=true;
+    api('stop-local','POST',{type:node.type,launcher:node.config.launcher})
+      .then(({stopped})=>showToast(stopped?'Local server stopped.':'No server started by Relay for this launcher.'))
+      .catch(error=>showToast(error.message)).finally(()=>{stopButton.disabled=false});
+    return;
+  }
   const fieldButton = event.target.closest('[data-add-field],[data-remove-field],[data-detect]');
   if (fieldButton) {
     const node = nodeById(selectedNode);
@@ -2430,7 +2469,7 @@ function formControl(node) {
   } else if (['moss', 'image-cli'].includes(profile.driver)) {
     controls = ['width', 'height', 'seed'].filter(key => !wired(key)).map(key =>
       field(portLabel(key), key, config[key], { number: true })).join('');
-  } else if (['codex', 'text-cli'].includes(profile.driver)) {
+  } else if (['codex', 'antigravity', 'text-cli'].includes(profile.driver)) {
     controls = field('Model', 'model', config.model, { placeholder: profile.model || 'Use default model' });
   } else {
     controls = renderSettings(node);

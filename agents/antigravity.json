@@ -1,0 +1,8 @@
+{
+  "name": "Google Antigravity CLI",
+  "driver": "antigravity",
+  "command": "agy",
+  "description": "Run an agent task with Google Antigravity.",
+  "help": "Use Prompt, Context, System instructions and Write folder. Resume native chats with Reuse session. Permission rules are applied by the installed Google CLI.",
+  "timeoutSeconds": 600
+}

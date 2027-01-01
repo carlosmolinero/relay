@@ -118,6 +118,12 @@ export const types = {
     help: 'Connect a response to Value. Only the matching output runs. Each output passes the response along. Matching is case-sensitive.',
     defaults: { responses: ['YES', 'NO'] },
   },
+  stopStrata: {
+    name:'Stop Strata', group:'Logic', icon:'layers', color:'violet',
+    description:'Free the local model memory and pass the result on.',
+    help:'Connect Value after the last Strata request. Stops only a server Relay kept running. External servers are left alone. A later Strata request starts it again.',
+    defaults:{launcher:''},
+  },
   preview: {
     name: 'Preview', group: 'Outputs', icon: 'eye', color: 'teal',
     description: 'Inspect the rendered output.',
@@ -149,11 +155,12 @@ export function registerAgents(catalog) {
     const image = ['image-cli', 'moss'].includes(agent.driver);
     const defaults = image ? { width: agent.width, height: agent.height, seed: '' } : { model: '' };
     if (agent.driver === 'audio-cli') Object.assign(defaults, {language:'', task:'transcribe', format:'text'});
-    if (['strata','codex'].includes(agent.driver)) defaults.reuseSession = false;
+    if (['strata','codex','antigravity'].includes(agent.driver)) defaults.reuseSession = false;
     defaults.timeoutSeconds = '';
     if (['moss', 'strata'].includes(agent.driver)) defaults.startupTimeoutSeconds = '';
+    if (agent.driver === 'antigravity') Object.assign(defaults, {reuseSession:true, sandbox:'read-only', outputType:'text', effort:'', commands:false, urlAccess:false, browserAutomation:false, mcpAccess:false});
     if (agent.driver === 'codex') Object.assign(defaults, { sandbox: 'read-only', outputType: 'text', webSearch: 'cached', internetAccess: false, browserAutomation: false });
-    if (agent.driver === 'strata') Object.assign(defaults, { launcher: agent.launcher, mode: agent.mode, sharedPiMemory:false });
+    if (agent.driver === 'strata') Object.assign(defaults, { launcher: agent.launcher, mode: agent.mode, sharedPiMemory:false, isolatedPi:!!agent.piDocker, commands:false, internetAccess:false, cadcraftAccess:false, blenderAccess:true, driveRead:false });
     types[agent.id] = {
       ...agent, defaults, group: agentCategory(agent),
       icon: agent.driver === 'tts-cli' ? 'play' : agent.driver === 'audio-cli' ? 'microphone' : image ? 'image' : agent.driver === 'codex' ? 'terminal' : 'layers',
@@ -191,10 +198,12 @@ export function inputs(node) {
     case 'foreach':
     case 'branch':
     case 'cleanMarkdown':
+    case 'stopStrata':
     case 'preview': return ['value'];
+    case 'antigravity':
     case 'codex': return ['prompt', 'context', 'system', 'writeFolder'];
     case 'text-cli':
-    case 'strata': return ['prompt', 'context', 'system'];
+    case 'strata': return node.config?.mode==='pi' || node.config?.isolatedPi ? ['prompt','context','system','writeFolder'] : ['prompt','context','system'];
     case 'image-cli':
     case 'moss': return ['prompt', 'width', 'height', 'seed'];
     case 'save': return ['value', 'folder'];
@@ -247,8 +256,8 @@ export function nodeHeight(node) {
   if (node.type === 'ask') return 119;
   if (node.type === 'microphone') return 150;
   if (isGate(node.type)) return node.type === 'not' ? 100 : 126;
-  if (types[node.type]?.driver === 'codex') return 207;
-  if (supportsChoices(node.type)) return node.config.mode === 'pi' ? 212 : 157;
+  if (['antigravity','codex'].includes(types[node.type]?.driver)) return 207;
+  if (supportsChoices(node.type)) return node.config.mode === 'pi' ? 234 : node.config.isolatedPi ? 180 : 157;
   if (node.type === 'file' || node.type === 'collect') return 144;
   if (node.type === 'foreach') return 76 + 28 * loopPorts(node).length;
   if (node.type === 'branch') return 76 + 28 * node.config.responses.length;
@@ -427,6 +436,7 @@ export function nodeSummary({ type, config }) {
     case 'file':
     case 'folder': return config.path || 'Choose a local path';
     case 'text-cli':
+    case 'antigravity':
     case 'codex': return config.model || profile.model || 'CLI default model';
     case 'strata': return (config.mode === 'pi' ? 'Pi' : 'Direct') + ' · ' + (config.model || profile.model || profile.launchers[config.launcher] || config.launcher);
     case 'save': return config.filename || 'Choose a filename';
@@ -492,7 +502,7 @@ export function renderText(config, input) {
 }
 
 export function supportsChoices(type) {
-  return ['codex', 'strata', 'text-cli'].includes(types[type]?.driver);
+  return ['codex', 'antigravity', 'strata', 'text-cli'].includes(types[type]?.driver);
 }
 
 export function loopPorts(node) {

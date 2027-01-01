@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {discoverAgent} from './discovery.mjs';
 import {trustRequest} from './mcp-trust.mjs';
+import { stopLocalServer, closeLocalServers } from './services.mjs';
 import { createServer } from 'node:http';
 import {saveRecording} from './recordings.mjs';
 import {readFile} from 'node:fs/promises';
@@ -100,6 +101,11 @@ const server = createServer(async (request, response) => {
         const permission=await requestJson(request);
         if (running) throw Error('Wait for the current workflow to finish.');
         respond(response,200,setBashPermission(permission));
+      } else if (route === 'POST /api/stop-local') {
+        if (request.headers.origin!==origin) throw Error('Use the Relay Inspector.');
+        const {type,launcher}=await requestJson(request);
+        if (running) throw Error('Wait for the current workflow to finish.');
+        respond(response,200,{stopped:await stopLocalServer(type,launcher)});
       } else if (route === 'GET /api/agents') {
         respond(response, 200, { catalog, errors, bashAvailable:bashAvailable(), bashEnabled:bashEnabled() });
       } else if (route === 'GET /api/projects') {
@@ -237,5 +243,6 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     server.close();
     running?.abort();
+    closeLocalServers().catch(console.error);
   });
 }

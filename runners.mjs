@@ -1,12 +1,14 @@
+import {dockerPi} from './pi-docker.mjs';
 import {localBridge,matchesBridge} from './mcp-trust.mjs';
 import {validKey} from './engines.mjs';
 import {cleanMarkdown} from './src/chat-format.js';
 import {sentenceQueue} from './speech.mjs';
+import {runAntigravity} from './antigravity.mjs';
 import {sessionFor,piChat,codexChat} from './sessions.mjs';
 import {createInterface} from 'node:readline';
 import { recordingPath } from './recordings.mjs';
 import { rename } from 'node:fs/promises';
-import { workflowServices } from './services.mjs';
+import { workflowServices, stopLocalServer, useLocalServer } from './services.mjs';
 import { request } from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomInt } from 'node:crypto';
@@ -79,7 +81,7 @@ export function validateProject(project) {
       if (key==='inputCount' && node.type==='join') {
         if (!Number.isInteger(value) || value<2 || value>99) throw Error('Join text requires 2–99 inputs.');
         config.inputCount=value;
-      } else if (['reuseSession','sharedPiMemory','internetAccess','browserAutomation'].includes(key)) config[key] = value === true;
+      } else if (['reuseSession','sharedPiMemory','isolatedPi','driveRead','cadcraftAccess','blenderAccess','commands','urlAccess','mcpAccess','internetAccess','browserAutomation'].includes(key)) config[key] = value === true;
       else if (key === 'fields') config.fields = Array.isArray(value) && !value.length ? [] : responseList(value);
       else if (key === 'responses') config.responses = responseList(value);
       else if (key === 'timeoutSeconds' || key === 'startupTimeoutSeconds') {
@@ -97,6 +99,8 @@ export function validateProject(project) {
         }
       } else {
         if (typeof value !== 'string' || value.length > maxText) throw new Error('Invalid node setting.');
+        if (key==='effort' && !['','none','low','medium','high','xhigh','max'].includes(value)) throw Error('Invalid reasoning effort.');
+        if (key==='sandbox' && !['read-only','workspace-write'].includes(value)) throw Error('Invalid workspace access.');
         if (key === 'webSearch' && !['disabled','cached','live'].includes(value)) throw Error('Invalid Codex web search mode.');
         if (key === 'outputType' && !['text', 'json', 'file', 'image'].includes(value)) throw new Error('Invalid Codex output type.');
         config[key] = value;
@@ -295,7 +299,9 @@ export async function mcpOverrides(agent,cwd,signal,browserAutomation=false) {
   return options;
 }
 
-async function runCodex(agent, config, input, root, services) {
+async function runWorkspaceAgent(agent, config, input, root, services) {
+  const agy=agent.driver==='antigravity';
+  const label=agy?'Antigravity':'Codex';
   let prompt = withContext(requirePrompt(input), input.context);
   const contextFolder = input.context?.kind === 'folder' ? input.context.path : undefined;
   const writable = input.writeFolder;
@@ -307,6 +313,20 @@ async function runCodex(agent, config, input, root, services) {
   if (writable) {
     if (contextFolder && contextFolder !== cwd) prompt += '\n\nReference folder: ' + contextFolder;
     prompt += '\n\nWritable working folder: ' + cwd + '\nSave any requested output files here.';
+  }
+  const mode = config.outputType || 'text';
+  if (mode === 'file' || mode === 'image') {
+    if (sandbox === 'read-only') throw new Error('Connect a Folder to Write folder or enable Workspace write for '+label+' file and image outputs.');
+    const artifact = mode === 'image' ? 'image (PNG, JPEG, GIF or WebP under 20 MB)' : 'file';
+    prompt += '\n\nRelay output instructions: Create one final ' + artifact +
+      ' inside the writable working directory. Use a fresh filename unless explicitly asked to overwrite.' +
+      ' On success reply ONLY with its absolute path on one line, without Markdown. On failure describe the error.';
+  }
+  if(agy){
+    const schema=config.structured ? {type:'object',additionalProperties:false,required:['answer'],
+      properties:{answer:{type:'string',enum:allowedResponses(config)}}} : undefined;
+    const value=await runAntigravity(runProcess,agent,config,input,{cwd,prompt,writable:sandbox==='workspace-write',signal:services.signal,schema});
+    return agentOutput(value,mode,cwd,label);
   }
   const overrides=await mcpOverrides(agent,cwd,services.signal,config.browserAutomation);
   overrides.push('-c','web_search='+JSON.stringify(config.webSearch ?? 'cached'));
@@ -325,14 +345,6 @@ async function runCodex(agent, config, input, root, services) {
   if (input.system && !input.session) args.push('-c','developer_instructions='+JSON.stringify(input.system));
   const model = config.model.trim() || agent.model;
   if (model) args.push('--model=' + model);
-  const mode = config.outputType || 'text';
-  if (mode !== 'text' && mode !== 'json') {
-    if (sandbox === 'read-only') throw new Error('Connect a Folder to Write folder or enable Workspace write for Codex file and image outputs.');
-    const artifact = mode === 'image' ? 'image (PNG, JPEG, GIF or WebP under 20 MB)' : 'file';
-    prompt += '\n\nRelay output instructions: Create one final ' + artifact +
-      ' inside the writable working directory. Use a fresh filename unless explicitly asked to overwrite.' +
-      ' On success reply ONLY with its absolute path on one line, without Markdown. On failure describe the error.';
-  }
   const native = input.session && (()=>codexChat(agent.command,{
     cwd,sandbox:networkRead?undefined:sandbox,model,prompt,overrides,system:input.system,signal:taskSignal(services.signal,agent.timeout),
     session:input.session,notify:input.notify,
@@ -356,17 +368,21 @@ async function runCodex(agent, config, input, root, services) {
     }
   }
   const reply = native ? await native() : await runProcess(agent.command, [...args, '-'], { cwd, stdin: prompt, timeout: agent.timeout, signal: services.signal });
+  return agentOutput(reply,mode,cwd,label);
+}
+
+async function agentOutput(reply,mode,cwd,label) {
   if (mode === 'text' || mode === 'json') return reply;
   if (!isAbsolute(reply) || /[\r\n]/.test(reply)) {
-    throw new Error('Codex did not return a single absolute output path. ' + reply.slice(0, 500));
+    throw new Error(label+' did not return a single absolute output path. ' + reply.slice(0, 500));
   }
   const { path, projectPath, info } = await selectPath(await realpath(cwd), reply, 'file');
-  if (isAbsolute(projectPath)) throw new Error('Codex output must be inside the writable folder.');
-  if (!info.size) throw new Error('Codex returned an empty file.');
+  if (isAbsolute(projectPath)) throw new Error(label+' output must be inside the writable folder.');
+  if (!info.size) throw new Error(label+' returned an empty file.');
   if (mode === 'file') return { kind: 'file', path };
   if (info.size > 20 * 1024 * 1024) throw new Error('Image exceeds the 20 MB preview limit.');
   const mediaType = imageType(await readFile(path));
-  if (!mediaType) throw new Error('Codex output must be a PNG, JPEG, GIF or WebP image.');
+  if (!mediaType) throw new Error(label+' output must be a PNG, JPEG, GIF or WebP image.');
   return { kind: 'file', path, mediaType };
 }
 
@@ -499,6 +515,7 @@ export function imageType(bytes) {
 // Only propagate paths originating from wired files or generated images.
 // Never open a path merely because it appears in arbitrary prompt text.
 function imagePaths(node, output, upstream = []) {
+  if (node.type === 'stopStrata') return upstream;
   if (node.type === 'file' && node.config.mode !== 'text' && /\.(png|jpe?g|gif|webp)$/i.test(output)) return [output];
   if (output?.kind === 'file' && /\.(png|jpe?g|gif|webp)$/i.test(output.path)) return [output.path];
   if (['text', 'combine', 'join'].includes(node.type)) return upstream.filter(path => output.includes(path));
@@ -506,6 +523,9 @@ function imagePaths(node, output, upstream = []) {
 }
 
 async function runStrata(agent, config, input, root, services, node) {
+  return useLocalServer(agent.launchers[config.launcher]?.url,()=>requestStrata(agent,config,input,root,services,node));
+}
+async function requestStrata(agent, config, input, root, services, node) {
   const prompt = withContext(requirePrompt(input), input.context);
   const folder = input.context?.kind === 'folder' ? input.context.path : undefined;
   if (!Object.hasOwn(agent.launchers, config.launcher)) throw new Error('Choose an installed launcher.');
@@ -529,6 +549,10 @@ async function runStrata(agent, config, input, root, services, node) {
   }
   await services.start(node, agent.startupTimeout);
   if (config.mode === 'pi') {
+    if (agent.piDocker || config.isolatedPi || input.writeFolder || config.driveRead) {
+      if (!agent.piDocker) throw Error('Configure Pi Docker isolation for this launcher.');
+      return dockerPi(agent,config,input,prompt,images,provider,model,url,services.signal);
+    }
     const encoder = agent.piServices.find(service => service.id === 'encoder')?.url ?? 'http://127.0.0.1:8081';
     const embedder = agent.piServices.find(service => service.id === 'embedder')?.url ?? 'http://127.0.0.1:8082';
     const args = ['--provider', provider, '--model', model,...images.map(image => '@' + image.path)];
@@ -536,7 +560,8 @@ async function runStrata(agent, config, input, root, services, node) {
     const options = {
       cwd: folder || root, stdin: prompt, timeout: agent.timeout, signal: services.signal,
       env: { ...pathEnv, ENVIRONMENT_AGENT: 'local', PI_CODING_AGENT: '1',
-        PATH: join(homedir(), '.local/share/strata-local/bin') + ':' + pathEnv.PATH,
+        ...(agent.piDir ? {PI_CODING_AGENT_DIR:agent.piDir,PI_OFFLINE:'1'} : {}),
+        PATH: join(homedir(), '.local/share/strata-local/bin') + (process.platform==='win32'?';':':') + pathEnv.PATH,
         SERVER_PORT: new URL(url).port, LLAMA_SERVER_URL: encoder, EMBED_URL: embedder,
         PI_SUMMARY_MODEL: pathEnv.PI_SUMMARY_MODEL || 'llama-server=' + encoder + '/qwen35-9b' }
     };
@@ -697,19 +722,28 @@ export function chatHistory(history, limit, system) {
   return messages;
 }
 
-async function evaluate(node, input, root, services, chat, workflow) {
+async function evaluate(node, input, root, services, chat, workflow, graph) {
   if (!Object.hasOwn(types,node.type)) throw Error('Missing node '+node.type+'. Configure or replace it in Node Manager.');
   const profile = definitions.get(node.type);
+  if(profile?.driver==='strata' && node.config.mode==='pi' && (profile.piDocker||node.config.isolatedPi)){
+    const wire=graph.edges.find(e=>e.target===node.id && e.input===(input.writeFolder?'writeFolder':'context'));
+    if(input.writeFolder || input.context?.kind==='folder'){
+      if(!wire || graph.nodes.find(n=>n.id===wire.source)?.type!=='folder' || graph.edges.some(e=>e.target===wire.source))
+        throw Error('Use a directly configured Folder for isolated Pi.');
+    }
+  }
   if (profile) {
     if (supportsChoices(node.type)) {
       const inherited = input.history?.find(m=>m.role==='system')?.content;
       input.system = asText(input.system).trim() || inherited;
       if (inherited) input.history = input.history.filter(m=>m.role!=='system');
     }
-    if (input.conversation && (profile.driver==='codex' || (profile.driver==='strata' && node.config.mode==='pi'))) {
+    if (input.conversation && (profile.driver==='codex' || profile.driver==='antigravity' || (profile.driver==='strata' && node.config.mode==='pi'))) {
       input.session = node.config.reuseSession ? await sessionFor(root,input.conversation,[
         node.id,node.type,profile.driver,node.config.launcher,node.config.model || profile.model,
         input.context?.kind==='folder' ? input.context.path : '',input.writeFolder?.path,node.config.sandbox,input.system,
+        ...(profile.driver==='strata' ? ['pi-v3',profile.piDocker,node.config.driveRead,node.config.internetAccess,node.config.commands,node.config.cadcraftAccess,node.config.blenderAccess] : []),
+        ...(profile.driver==='antigravity' ? [profile.command,node.config.commands,node.config.urlAccess,node.config.mcpAccess,node.config.browserAutomation,node.config.effort] : []),
         ...(profile.driver==='codex' && (node.config.internetAccess || node.config.browserAutomation || node.config.webSearch!=='cached')
           ? [node.config.webSearch,node.config.internetAccess,node.config.browserAutomation,profile.browserServers] : [])
       ]) : {ephemeral:true};
@@ -727,7 +761,7 @@ async function evaluate(node, input, root, services, chat, workflow) {
     if (!agent.enabled || (type.problem && agent.driver !== 'moss')) {
       throw new Error(type.problem + ' Check ' + type.source + ' and restart Relay.');
     }
-    const run = { 'tts-cli':runSpeech, 'audio-cli': runAudioCli, codex: runCodex, strata: runStrata, moss: runMoss, 'text-cli': runTextCli, 'image-cli': runImageCli }[agent.driver];
+    const run = { 'tts-cli':runSpeech, 'audio-cli': runAudioCli, codex: runWorkspaceAgent, antigravity: runWorkspaceAgent, strata: runStrata, moss: runMoss, 'text-cli': runTextCli, 'image-cli': runImageCli }[agent.driver];
     try {
       if (node.config.outputType === 'json') {
         if (node.config.structured) throw new Error('Choose JSON or a list of responses.');
@@ -744,7 +778,7 @@ async function evaluate(node, input, root, services, chat, workflow) {
       if (node.config.outputType && node.config.outputType !== 'text') throw new Error('Structured output requires Text output.');
       const choices = allowedResponses(node.config);
       const prompt = requirePrompt(input) + '\n\nChoose exactly one of ' + JSON.stringify(choices) +
-        (agent.driver === 'codex' ? ' as the answer field.' : '. Reply with only the exact choice.');
+        (['codex','antigravity'].includes(agent.driver) ? ' as the answer field.' : '. Reply with only the exact choice.');
       const answer = await run(agent, node.config, { ...input, prompt }, root, services, node);
       if (typeof answer !== 'string' || !choices.includes(answer.trim())) throw new Error('Unexpected response. Expected one of ' + JSON.stringify(choices));
       return answer.trim();
@@ -816,6 +850,10 @@ async function evaluate(node, input, root, services, chat, workflow) {
       if (!allowedResponses(node.config).includes(value)) throw new Error('No branch matches “' + value.slice(0, 100) + '”.');
       return value;
     }
+    case 'stopStrata':
+      if (!Object.hasOwn(input,'value')) throw Error('Connect a value after the last Strata request.');
+      await stopLocalServer('strata',node.config.launcher || types.strata?.launcher);
+      return input.value;
     case 'preview':
       if (!Object.hasOwn(input, 'value')) throw new Error('Connect a value to preview.');
       return input.value;
@@ -933,7 +971,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
           input.prompt = input.prompt.text;
         }
         const images = [...new Set(wires.filter(edge=>edge.input!=='system').flatMap(edge => imagesByNode.get(edge.source) ?? []))];
-        if (['strata','codex'].includes(types[node.type]?.driver)) {
+        if (['strata','codex','antigravity'].includes(types[node.type]?.driver)) {
           if (types[node.type]?.driver==='strata') input.images = images;
           if (!iteration && chatNodes.has(node.id)) {
             input.conversation = chat.conversation;
@@ -957,7 +995,7 @@ export async function executeWorkflow(project, root, groupId = null, previous = 
         } else if (node.type === 'collect') {
           if (!iteration || !Object.hasOwn(input, 'value')) throw new Error('Connect a result inside For Each to Collect’s Value input.');
           step.output = input.value;
-        } else step.output = await evaluate(node, input, root, services, chat, project.name);
+        } else step.output = await evaluate(node, input, root, services, chat, project.name, project);
         if (types[node.type]?.driver==='audio-cli' && !step.output.trim()) {
           Object.assign(step,{status:'skipped',inactive:true,noSpeech:true,message:'No speech detected. Try recording again.'});
         } else {

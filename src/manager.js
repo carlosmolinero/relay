@@ -151,7 +151,7 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
   async function settings(selected) {
     notice('');
     const [pref,{catalog,bashAvailable,bashEnabled}]=await Promise.all([api('setup-agent'),api('agents')]);
-    const options=catalog.filter(t=>t.enabled && !t.problem && ['text-cli','codex','strata'].includes(t.driver));
+    const options=catalog.filter(t=>t.enabled && !t.problem && ['text-cli','codex','antigravity','strata'].includes(t.driver));
     const unavailable=pref.id && !options.some(o=>o.id===pref.id);
     body.innerHTML='<div class="manage-row"><div><strong>Agent discovery</strong><small>Find a local CLI or supply your own definition.</small></div>'+
       action('discover','Discover agents',true)+'</div>'+
@@ -169,7 +169,7 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
     notice('');
     body.innerHTML=action('settings','← Settings')+'<h3 class="discovery-title">Discover agents</h3>'+
       '<p class="manage-note">Choose one agent. Find checks only its configured executable, PATH and common install locations. No commands run, no sign-in details are read and nothing is installed.</p>'+
-      [['codex','Codex','Native Codex agent'],['claude','Claude Code','Text CLI · claude'],['gemini','Gemini CLI','Text CLI · gemini']].map(([id,title,detail])=>
+      [['codex','Codex','Native Codex agent'],['antigravity','Google Antigravity','Native agent · agy'],['claude','Claude Code','Text CLI · claude'],['gemini','Gemini CLI','Text CLI · gemini']].map(([id,title,detail])=>
         '<div class="manage-row"><div><strong>'+title+'</strong><small>'+detail+'</small></div>'+action('find-'+id,'Find '+title)+'</div>').join('')+
       '<div class="manage-row"><div><strong>Custom agent</strong><small>Add a trusted JSON definition without searching.</small></div>'+
       action('custom-agent','Write JSON')+action('import','Import JSON')+'</div>';
@@ -199,7 +199,7 @@ export function installManager({api,escape,beforeOpen,refresh,report,browse}) {
   async function save(change) {
     if (settingsMode && change.action!=='check') {
       const c=change.config;
-      if (!c?.engine && !['codex','text-cli','strata'].includes(c?.driver)) throw Error('Choose a text-capable agent for setup.');
+      if (!c?.engine && !['codex','antigravity','text-cli','strata'].includes(c?.driver)) throw Error('Choose a text-capable agent for setup.');
       const check=await api('manager','POST',{...change,kind,action:'check'});
       if (!check.ready) throw Error(check.message);
     }

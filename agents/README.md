@@ -27,7 +27,8 @@ Every driver-based definition needs a `name` and `driver`. Use `"category": "3D 
 
 | Driver | How it runs |
 | --- | --- |
-| `codex` | Uses the executable in `command` with `codex exec` semantics. A node's explicit model overrides the JSON `model`. Write folder and sandbox settings stay under Relay's control. |
+| `antigravity` | Runs Google Antigravity CLI (`agy`) with streaming JSON. Sign in with `agy login` first. Use Manage nodes to set the executable on each computer. Reuse session resumes the specific conversation for this node and chat. |
+| codex | Uses the executable in `command` with `codex exec` semantics. A node's explicit model overrides the JSON `model`. Write folder and sandbox settings stay under Relay's control. |
 | `strata` | Selects a local model from `launchers`. Set `launcher` for the default key and `mode` to `direct` or `pi`. |
 | `text-cli` | Runs `command` with `args`. Reads the prompt from stdin and returns stdout. Use `{model}` in an argument for the selected model. A Context folder sets the working directory. |
 | `audio-cli` | Transcription. Supply `command` and `args` using `{audio}`, `{model}`, `{language}`, `{task}`, `{format}` and named `files`. Return the transcript on stdout. See [Whisper](whisper.json). |
@@ -47,6 +48,12 @@ See [strata.json](strata.json) for the two bundled profiles. Each launcher speci
 
 The optional `screen` field runs the foreground command in a private GNU Screen on Linux. Omit it for a regular child process. Do not daemonize or reuse another session inside a start command. Set `command` to null to require an external server. Pi's `piServices` and MOSS's `services` list helper names from [services](services/). They share the encoder on port 8081. Use empty arrays for installations without those dependencies. A local `<agents>/services/<name>.json` replaces the corresponding helper definition, including for bundled agents. Public helper profiles use `llama-server` on PATH. The optional legacy Strata launcher expects a server already running unless a local command is configured. Only run trusted workflows in Pi mode, as its tools can read and modify local files.
 
+## Keeping a Strata server loaded
+
+Set `"keepAlive": true` on a local Strata launcher to keep its server in memory between requests. Opening Relay or editing a graph does not load the model. The first request starts the server if needed. Direct and Pi share the endpoint. Set the optional agent-level `piDir` to a private Pi configuration directory and use `piServices: []` if Pi needs no helper servers. In a chat, select **Pi agent** and enable **Reuse session** to resume the same Pi session across turns.
+
+Use **Stop local server** in the Strata Inspector between runs. Within a workflow, connect the last model result to **Logic → Stop Strata → Value**. Select the same launcher, or leave the default if the request uses the default launcher. The node passes its input through. A later request restarts the server. Sequence parallel branches before stopping a model, since a stop during an active request fails. Closing Relay releases retained servers. Relay leaves externally started servers alone.
+
 ## Timeouts
 
 The Inspector lets you set **Execution timeout** for each agent and **Server startup timeout** for Strata and MOSS. Default follows the installed JSON. The keys are `timeoutSeconds` (600 if omitted) and `startupTimeoutSeconds` (180 if omitted, per service). Use 0 for no deadline, or 1–86400 whole seconds. A project override is stored as a decimal string in the node's config. Selecting Default removes the override on save. Changes apply to the next run. For example, to disable the default time limit for Strata on this computer, put `{"timeoutSeconds": 0}` in `<agents>/strata.json` and restart Relay.
@@ -60,6 +67,12 @@ Set `"vision": true` only for launchers that have an image encoder. The bundled 
 Connect image File nodes to Context or through text nodes to Prompt. Relay attaches up to 20 MB total of PNG, JPEG, GIF or WebP images. Pi receives each file as a separate `@path` argument. Direct mode uses inline image data. If a custom launcher lacks vision, remove the vision flag to make image requests fail clearly.
 
 The audio-cli driver takes a local file via Audio. See whisper.json for the script and command configuration. The command receives the placeholders `{audio}`, `{model}`, `{language}`, `{task}` and `{format}` and should print only the transcript to stdout. Set `"transcribeOnly": true` for models that only support plain transcription. Paths in `files` can start with `{runtime}/` to resolve inside the agent’s runtime folder. See the project README for the offline Whisper and Cohere Nano setups.
+
+### Google Antigravity CLI
+
+Connect Chat Input directly to Prompt and enable Reuse session for native follow-ups. A new chat starts a separate conversation. The CLI may retain conversations even with reuse off. System instructions are sent as a prefix on every turn. Context accepts text, paths or a working folder. A connected Write folder becomes the working directory and enables writes. File and image replies must resolve inside that folder. Choose a model and reasoning effort supported by your Google account or leave both at their defaults.
+
+The node uses per-session Google CLI permissions. It denies file writes and commands in read-only mode. Commands require write access and an explicit checkbox. URL reads, browser actions and MCP tools are separate options. Checking an option defers to the CLI policy and does not guarantee access. Browser and MCP tools may act outside the workspace. Direct URL controls are independent of search and terminal networking. Codex MCP trust does not apply. Review [Google CLI permissions](https://antigravity.google/docs/permissions/) before enabling tools.
 
 ### Codex MCP trust on this computer
 
@@ -86,3 +99,16 @@ The only permitted environment override is XDG_RUNTIME_DIR, which must match
 the optional absolute `runtimeDirectory` in the local trust entry. Changes or missing entries can block Codex startup. Remove the entry
 and restart Relay to revoke the exception. Recheck software updates yourself
 because matching paths do not verify executable contents.
+
+## Pi isolation with Docker
+
+Set `piDocker` to true in the local Strata agent and point `piDir` at a private folder containing `models.json` and `mcp.json`. Use a Pi OpenAI-compatible provider matching the launcher provider and model ID. Leave `piServices` empty for a standalone Strata endpoint. The Docker route requires the image and fails closed if it is unavailable. A workflow saved with `isolatedPi` also requires this route.
+
+On Windows the runner uses Ubuntu under WSL 2 with Docker Engine and the Docker CLI installed. The Linux Pi image runs as UID 1000 with a read-only filesystem, a temporary scratch area, no host Docker socket and no network by default. Windows runs Strata and the MCP clients. Relay forwards model requests and selected inspection calls through the container's standard streams. Relay stores the Pi transcript in the workflow root under `.relay/sessions/pi-docker`. Session IDs change with the permission set. Start a new chat to discard prior conversation context after changing permissions.
+
+To build, copy `scripts/Dockerfile.pi`, `scripts/pi-bridge.mjs`, `scripts/pi-tools.mjs` and the verified `pi-linux-x64.tar.gz` from the official Pi 1.12.0 release into an empty build folder. From that folder in Ubuntu run `docker build -t relay-pi:1.12.0 -f Dockerfile.pi .`. Rebuild after bridge or tool changes.
+
+- Use a directly configured Folder node on Write folder for read/write access. The drive checkbox never removes or adds write permission. Disconnect Write folder to prevent host writes. A Context folder alone provides read access only. Without a selected folder no normal host workspace is mounted. Use dedicated local folders without linked files or junctions.
+- Read all of C: adds a read-only drive mount. It starts unchecked. Only an independently writable workspace can change files. Pi translates pasted Windows paths and mirrors directories under /mnt/c. Explicit chat attachments are passed separately.
+- Internet access enables Docker bridge networking, including reachable LAN services, and an HTTP fetch tool. Terminal commands are independently selectable. A read-only mount still permits disclosure of readable information. Review these settings on imported workflows.
+- CADCraft and Blender checkboxes permit selected inspection calls when the respective app and MCP service are running. Arbitrary Python, CAD scripts, opening and saving through the host apps are excluded. Blender inspection defaults on.
